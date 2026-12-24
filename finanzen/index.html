@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- connect-src 'none': der Browser verbietet dieser Seite jede Datenübertragung nach außen. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Meine Ausgaben</title>
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main>
+  <header class="kopf">
+    <h1>Meine Ausgaben</h1>
+    <div class="knoepfe">
+      <button id="speichern" hidden>Auf diesem Gerät speichern</button>
+      <button id="loeschen" hidden>Alle Daten löschen</button>
+    </div>
+  </header>
+  <p id="hinweis" class="hinweis" role="status" hidden></p>
+
+  <form id="entsperren" class="karte schmal" hidden>
+    <h2>Gespeicherte Daten öffnen</h2>
+    <label>Passwort <input type="password" id="pw-auf" autocomplete="current-password" required></label>
+    <div class="knoepfe"><button class="haupt">Öffnen</button><button type="button" id="verwerfen">Passwort vergessen</button></div>
+  </form>
+
+  <form id="pw-neu" class="karte schmal" hidden>
+    <h2>Passwort festlegen</h2>
+    <p>Deine Buchungen werden damit verschlüsselt in diesem Browser gespeichert. Das Passwort lässt sich nicht wiederherstellen.</p>
+    <label>Passwort (mindestens 10 Zeichen) <input type="password" id="pw1" autocomplete="new-password" minlength="10" required></label>
+    <label>Passwort wiederholen <input type="password" id="pw2" autocomplete="new-password" required></label>
+    <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="pw-ab">Abbrechen</button></div>
+  </form>
+
+  <section id="import" class="karte">
+    <h2>Kontoauszug einlesen</h2>
+    <p>Lade in deinem Onlinebanking die Umsätze als <strong>CSV</strong> herunter, am besten für die letzten 6 bis 12 Monate. Die Datei wird nur hier im Browser gelesen und nirgends hochgeladen.</p>
+    <div class="felder">
+      <label>Name des Kontos <input id="konto" list="konten" value="Girokonto" maxlength="40"></label>
+      <datalist id="konten"></datalist>
+      <label>Art des Kontos
+        <select id="art">
+          <option value="">Alltagskonto (Ausgaben auswerten)</option>
+          <option value="spar">Reines Sparkonto (nur Umbuchungen)</option>
+        </select>
+      </label>
+      <label>CSV-Datei <input type="file" id="datei" accept=".csv,.txt,text/csv" multiple></label>
+    </div>
+    <button id="demo">Mit Beispieldaten ansehen</button>
+  </section>
+
+  <div id="auswertung" hidden>
+    <div class="filter"><label>Zeitraum <select id="zeitraum"></select></label></div>
+    <section class="kacheln" id="kacheln" aria-label="Überblick"></section>
+    <div class="zwei">
+      <section class="karte"><h2>Wofür dein Geld weggeht</h2><p class="leise" id="kat-unter"></p><div id="kategorien"></div></section>
+      <section class="karte"><h2>Ausgaben je Monat</h2>
+        <div class="legende"><span><i class="s1"></i>Fixkosten</span><span><i class="s2"></i>Variabel</span></div>
+        <div id="verlauf"></div>
+        <details><summary>Als Tabelle</summary><div id="verlauf-tab" class="breit"></div></details></section>
+    </div>
+    <section class="karte" id="unklar-karte"><h2>Unklare Ausgaben</h2><p class="leise">Wähle eine Kategorie. Die App merkt sich den Empfänger und ordnet alle seine Buchungen zu.</p><div id="unklar" class="breit"></div></section>
+    <section class="karte"><h2>Deine Fixkosten</h2><p class="leise">Erkannt an regelmäßigen, ähnlich hohen Abbuchungen. Vierteljährliche und jährliche Zahlungen sind auf den Monat umgerechnet.</p><div id="fix" class="breit"></div></section>
+    <section class="karte"><h2>Wo du sparen kannst</h2><div id="tipps"></div>
+      <h3>Sparrechner</h3><p class="leise">Wie viel weniger möchtest du bei deinen variablen Ausgaben ausgeben?</p><div id="rechner"></div><p id="rechner-summe" class="summe" role="status"></p></section>
+    <section class="karte" id="buchungen"><h2>Buchungen</h2>
+      <div class="felder"><label>Suchen <input type="search" id="suche"></label><label>Kategorie <select id="kat-filter"></select></label></div>
+      <p class="leise" id="buch-info"></p><div id="buch" class="breit"></div><button id="mehr" hidden>Mehr anzeigen</button></section>
+  </div>
+</main>
+<div id="tip" hidden></div>
+<script src="logik.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

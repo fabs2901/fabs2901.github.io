@@ -1,0 +1,74 @@
+// Ausführen: node --test tests/logik.test.js
+const test = require("node:test"), assert = require("node:assert");
+const L = require("../finanzen/logik.js");
+const st = (tx, o = {}) => ({ tx, konten: {}, regeln: {}, fix: {}, ...o });
+const b = (d, c, p, t = "", a = "K") => ({ d, c, p, t, a });
+
+test("Beträge und Daten", () => {
+  for (const [s, c] of [["-1.234,56", -123456], ["1,234.56", 123456], ["12.50", 1250], ["1.234", 123400], ["9,90-", -990], ["−5,00 €", -500], ["+3", 300], ["-0,29", -29], ["abc", null], ["", null]])
+    assert.equal(L.parseAmount(s), c, s);
+  assert.equal(L.parseDate("24.12.2026"), "2026-12-24");
+  assert.equal(L.parseDate("24.12.26"), "2026-12-24");
+  assert.equal(L.parseDate("2026-12-24 10:00:00"), "2026-12-24");
+  assert.equal(L.parseDate("31.02.2026"), null);
+});
+test("ELBA ohne Kopfzeile", () => {
+  const { tx } = L.readStatement('24.11.2026;"Bezahlung Karte MC/HC3 MO 24.11. um 12:30 HOFER DANKT 0123 WELS 4600";24.11.2026;-12,34;EUR;24.11.2026 12:30:00:000\n25.11.2026;"Gehalt; November";25.11.2026;2.000,00;EUR;25.11.2026 12:30:00:000', "K");
+  assert.deepEqual(tx.map((x) => x.c), [-1234, 200000]);
+  assert.equal(L.classify(tx[0], L.payeeKey(tx[0]), {}), "lebensmittel");
+  assert.equal(L.classify(tx[1], L.payeeKey(tx[1]), {}), "einnahme");
+});
+test("George, ING, DKB, N26, Revolut, Sparkasse, Soll/Haben", () => {
+  const r = (s) => L.readStatement(s, "K").tx.map(({ d, c, p }) => [d, c, p]);
+  assert.deepEqual(r('"Buchungsdatum","Partnername","Partner IBAN","Betrag","Währung","Buchungs-Info"\n"01.12.2026","Netflix","AT1","-14,99","EUR","Abo"'), [["2026-12-01", -1499, "Netflix"]]);
+  assert.deepEqual(r("Umsatzanzeige;x;y\nIBAN;DE1;\n\nBuchung;Wertstellungsdatum;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung\n01.12.2026;01.12.2026;REWE;Lastschrift;Danke;100,00;EUR;-5,00;EUR"), [["2026-12-01", -500, "REWE"]]);
+  assert.deepEqual(r('"Buchungsdatum";"Wertstellung";"Status";"Zahlungspflichtige*r";"Zahlungsempfänger*in";"Verwendungszweck";"Umsatztyp";"IBAN";"Betrag (€)"\n"01.12.26";"01.12.26";"Gebucht";"Ich";"Lidl";"x";"Ausgang";"DE";"-7,10"\n"02.12.26";"";"Vorgemerkt";"Ich";"Lidl";"x";"Ausgang";"DE";"-7,10"'), [["2026-12-01", -710, "Lidl"]]);
+  assert.deepEqual(r('"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency"\n2026-12-01,2026-12-01,Spotify,,Presentment,,Main,-11.99,-13.00,USD'), [["2026-12-01", -1199, "Spotify"]]);
+  assert.deepEqual(r("Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\nCARD,Current,2026-12-01 10:00:00,2026-12-02 10:00:00,Bolt,-8.00,0.50,EUR,COMPLETED,10\nCARD,Current,2026-12-01 10:00:00,2026-12-02 10:00:00,Bolt,-8.00,0,USD,COMPLETED,10"), [["2026-12-02", -850, ""]]);
+  assert.deepEqual(r('"Auftragskonto";"Buchungstag";"Valutadatum";"Buchungstext";"Verwendungszweck";"Beguenstigter/Zahlungspflichtiger";"Kontonummer/IBAN";"Betrag";"Waehrung"\n"DE";"01.12.26";"01.12.26";"KARTE";"x";"EDEKA";"DE";"-3,33";"EUR"'), [["2026-12-01", -333, "EDEKA"]]);
+  assert.deepEqual(r("Datum;Text;Soll;Haben\n01.12.2026;Miete;700,00;\n02.12.2026;Lohn;;900,00"), [["2026-12-01", -70000, ""], ["2026-12-02", 90000, ""]]);
+  assert.throws(() => r("a;b;c\n1;2;3"));
+});
+test("Umlaute aus Windows-1252 und UTF-16", () => {
+  assert.equal(L.decode(Uint8Array.from([0xfc]).buffer), "ü");
+  assert.equal(L.decode(Uint8Array.from([0xff, 0xfe, 0xfc, 0]).buffer), "ü");
+});
+test("Überlappende Exporte zählen nicht doppelt, echte Doppelkäufe schon", () => {
+  const e = [b("2026-01-01", -300, "Cafe"), b("2026-01-01", -300, "Cafe")];
+  let m = L.mergeTx([], e); assert.equal(m.tx.length, 2);
+  m = L.mergeTx(m.tx, [...e, b("2026-01-02", -1, "x")]);
+  assert.deepEqual([m.tx.length, m.neu, m.doppelt], [3, 1, 2]);
+});
+test("Kategorien", () => {
+  const k = (p, c = -100, t = "") => L.classify(b("", c, p, t), L.payeeKey(b("", c, p, t)), {});
+  for (const [p, e] of [["Interspar", "lebensmittel"], ["Sparkasse Wels", "unklar"], ["Uber Eats", "essen"], ["Uber", "mobilitaet"], ["Steam", "spiele"], ["Irish Pub", "fortgehen"], ["Amazon Prime", "abo"], ["Amazon", "shopping"], ["Barbara Huber", "unklar"], ["Wiener Städtische Versicherung", "versicherung"], ["Kreditkarte Abrechnung", "unklar"]])
+    assert.equal(k(p), e, p);
+  assert.equal(k("Spar AG", 200000, "Gehalt"), "einnahme");
+  assert.equal(k("PayPal", -100, "Ihr Einkauf bei Steam"), "spiele");
+  assert.equal(L.payeeKey(b("", -1, "PayPal", "Ihr Einkauf bei Steam, 123")), "paypal steam");
+});
+test("Fixkosten: Rhythmus, zwei Abos beim selben Anbieter, Lebensmittel nie", () => {
+  const tx = [];
+  for (let m = 1; m <= 6; m++) {
+    const mm = "2026-0" + m;
+    tx.push(b(mm + "-01", -1000, "Firma X"), b(mm + "-15", -4000, "Firma X"), b(mm + "-10", -5000, "Spar"), b(mm + "-28", 1, "Zinsen"));
+  }
+  for (const d of ["2026-01-03", "2026-01-09", "2026-02-20", "2026-02-22"]) tx.push(b(d, -2000, "Laden Y"));
+  const a = L.analyze(st(tx));
+  assert.deepEqual(a.fix.map((f) => [f.name, f.proMonat, f.aktiv]), [["Firma X", 4000, true], ["Firma X", 1000, true]]);
+  assert.equal(L.analyze(st(tx, { fix: { "firma x": false } })).fix.length, 0);
+  assert.equal(L.summary(a, a.volle).fix, 5000);
+});
+test("Umbuchung zwischen eigenen Konten, Rückerstattung, halbe Monate", () => {
+  const a = L.analyze(st([b("2026-01-01", -5000, "Max M"), b("2026-01-02", 5000, "Max M", "", "S"), b("2026-01-10", -3000, "Zalando"), b("2026-01-20", 1000, "Zalando"), b("2026-02-10", -100, "Hofer")]));
+  assert.deepEqual(a.volle, ["2026-01"]);
+  const s = L.summary(a, a.volle);
+  assert.equal(s.aus, 2000); assert.equal(s.ein, 0); assert.equal(s.kat.shopping, 2000);
+});
+test("Beispieldaten ergeben Fixkosten, Tipps und Unklares", () => {
+  const a = L.analyze(st(L.demo("2026-12-24")));
+  assert.equal(a.volle.length, 6);
+  for (const n of ["Netflix", "Spotify", "Hausverwaltung Muster", "Energie AG", "Clever Fit"]) assert.ok(a.fix.some((f) => f.name === n), n);
+  assert.ok(L.tips(a, String).some((t) => t.titel === "Netflix ist teurer geworden"));
+  assert.ok(L.unknowns(a).length >= 2);
+});
