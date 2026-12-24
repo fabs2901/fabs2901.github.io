@@ -186,6 +186,33 @@
     return { tx: out, neu: neu.length - doppelt, doppelt };
   }
 
+  /* Umsätze der Bankschnittstelle (Enable Banking) -> tx; nur gebuchte, nur Euro */
+  function ausBank(umsaetze, konto) {
+    const tx = [];
+    let fremdwaehrung = 0;
+    for (const u of umsaetze) {
+      if (u.status && u.status !== "BOOK") continue;
+      const b = u.transaction_amount || {}, d = parseDate(u.booking_date || u.value_date || u.transaction_date);
+      if (b.currency !== "EUR") { fremdwaehrung++; continue; }
+      const roh = Math.round(Number(b.amount) * 100);
+      if (!d || !roh) continue;
+      const c = u.credit_debit_indicator === "DBIT" ? -Math.abs(roh) : u.credit_debit_indicator === "CRDT" ? Math.abs(roh) : roh;
+      const t = [].concat(u.remittance_information || []).map((s) => String(s).replace(/^(EREF|KREF|MREF|CRED|SVWZ|ABWA|IBAN|BIC)\+/, "").trim()).filter(Boolean).join(" · ");
+      tx.push({ d, c, p: ((c < 0 ? u.creditor : u.debtor) || {}).name || "", t: t || u.note || (u.bank_transaction_code || {}).description || "", a: konto });
+    }
+    return { tx, fremdwaehrung };
+  }
+
+  /* Der abgerufene Zeitraum ersetzt den gespeicherten. Liefert die Bank weniger weit zurück, bleibt Älteres erhalten. */
+  function ersetzeTx(alt, frisch, konto, von) {
+    const f = frisch.filter((x) => x.d >= von);
+    if (!f.length) return { tx: alt, neu: 0 };
+    const ab = f.reduce((m, x) => (x.d < m ? x.d : m), f[0].d);
+    const bleibt = alt.filter((x) => x.a !== konto || x.d < ab);
+    const tx = bleibt.concat(f).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+    return { tx, neu: Math.max(0, tx.length - alt.length) };
+  }
+
   /* ---------- Einordnen ---------- */
   const FUELL = new Set(("bezahlung karte kartenzahlung zahlung pos mo di mi do fr sa so um uhr lastschrift sepa dankt sagt danke basislastschrift " +
     "ueberweisung dauerauftrag gutschrift onlinebanking elba visa mastercard maestro debit debitcard mc hc kauf einkauf vom am bei ihr " +
@@ -334,6 +361,20 @@
     return s;
   }
 
+  /* Erwartete Fixkosten in den 31 Tagen nach der letzten Buchung */
+  function kommende(a) {
+    const bis = new Date(Date.parse(a.bis) + 31 * 864e5).toISOString().slice(0, 10), out = [];
+    for (const f of a.fix) {
+      const r = RHYTHMEN.find((x) => x.name === f.rhythmus);
+      if (!f.aktiv || !r) continue;
+      const [y, m, d] = f.zuletzt.split("-").map(Number);
+      const letzter = new Date(Date.UTC(y, m - 1 + r.monate + 1, 0)).getUTCDate();
+      const am = new Date(Date.UTC(y, m - 1 + r.monate, Math.min(d, letzter))).toISOString().slice(0, 10);
+      if (am <= bis) out.push({ d: am, name: f.name, k: f.k, c: f.betrag });
+    }
+    return out.sort((x, y) => (x.d < y.d ? -1 : 1));
+  }
+
   function unknowns(a) {
     const g = new Map();
     for (const x of a.eigen) {
@@ -403,6 +444,6 @@
     return tx.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
   }
 
-  root.Logik = { KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, payeeKey, classify, analyze, summary, unknowns, tips, demo };
+  root.Logik = { KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, ausBank, ersetzeTx, payeeKey, classify, analyze, summary, kommende, unknowns, tips, demo };
   if (typeof module !== "undefined") module.exports = root.Logik;
 })(typeof window !== "undefined" ? window : globalThis);

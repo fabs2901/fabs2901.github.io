@@ -34,6 +34,37 @@
     <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="pw-ab">Abbrechen</button></div>
   </form>
 
+  <section id="bank" class="karte" hidden>
+    <h2>Deine Bank</h2>
+    <form id="b-einrichten" hidden>
+      <p>Einmalig nötig: ein kostenloser Zugang bei Enable Banking. Der Dienst holt deine Umsätze über die offizielle Bankschnittstelle, nur lesend.</p>
+      <ol>
+        <li>Öffne <a href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener noreferrer">enablebanking.com</a>, melde dich mit deiner E-Mail an und lege eine Anwendung für „Production“ an.</li>
+        <li>Trag als Redirect URL ein: <code id="b-zurueck"></code></li>
+        <li>Lass den privaten Schlüssel erzeugen. Beim Speichern lädt dein Browser eine .pem-Datei herunter. Gib sie niemandem weiter.</li>
+        <li>Klick auf „Activate by linking accounts“ und verknüpfe dein Konto.</li>
+      </ol>
+      <div class="felder"><label>Anwendungs-ID <input id="b-id" required autocomplete="off"></label><label>Schlüsseldatei (.pem) <input type="file" id="b-pem" accept=".pem" required></label></div>
+      <button class="haupt">Zugang prüfen und speichern</button>
+    </form>
+    <div id="b-verbinden" hidden>
+      <div id="b-liste"></div>
+      <p class="leise" id="b-stand"></p>
+      <button id="b-abrufen" class="haupt" hidden>Jetzt aktualisieren</button>
+      <details id="b-neu"><summary>Bank verbinden oder Freigabe erneuern</summary>
+        <div class="felder"><label>Land <select id="b-land"><option value="AT">Österreich</option><option value="DE">Deutschland</option></select></label>
+          <label>Suchen <input type="search" id="b-suche"></label><label>Bank <select id="b-bank"></select></label></div>
+        <button id="b-los">Weiter zur Anmeldung</button>
+        <form id="b-schritt2" hidden>
+          <ol><li><a id="b-link" target="_blank" rel="noopener noreferrer" href="#">Bei der Bank anmelden</a> und den Zugriff bestätigen.</li>
+          <li>Danach zeigt der Browser „Seite nicht erreichbar“. Das ist richtig so. Kopiere die ganze Adresse aus der Adresszeile und füge sie hier ein.</li></ol>
+          <label>Kopierte Adresse <input id="b-adresse" required autocomplete="off"></label>
+          <button class="haupt">Verbindung abschließen</button>
+        </form>
+      </details>
+    </div>
+  </section>
+
   <section id="import" class="karte">
     <h2>Kontoauszug einlesen</h2>
     <p>Lade in deinem Onlinebanking die Umsätze als <strong>CSV</strong> herunter, am besten für die letzten 6 bis 12 Monate. Die Datei wird nur hier im Browser gelesen und nirgends hochgeladen.</p>
@@ -61,6 +92,11 @@
         <div id="verlauf"></div>
         <details><summary>Als Tabelle</summary><div id="verlauf-tab" class="breit"></div></details></section>
     </div>
+    <div class="zwei">
+      <section class="karte"><h2>Budget</h2><p class="leise" id="budget-unter"></p><div id="budget"></div>
+        <div class="felder budget-neu"><label>Kategorie <select id="budget-kat"></select></label><label>Euro im Monat <input id="budget-euro" type="number" min="1" step="1" inputmode="numeric"></label><button id="budget-plus">Budget setzen</button></div></section>
+      <section class="karte"><h2>Kommende Abbuchungen</h2><p class="leise" id="kommend-unter"></p><div id="kommend"></div></section>
+    </div>
     <section class="karte" id="unklar-karte"><h2>Unklare Ausgaben</h2><p class="leise">Wähle eine Kategorie. Die App merkt sich den Empfänger und ordnet alle seine Buchungen zu.</p><div id="unklar" class="breit"></div></section>
     <section class="karte"><h2>Deine Fixkosten</h2><p class="leise">Erkannt an regelmäßigen, ähnlich hohen Abbuchungen. Vierteljährliche und jährliche Zahlungen sind auf den Monat umgerechnet.</p><div id="fix" class="breit"></div></section>
     <section class="karte"><h2>Wo du sparen kannst</h2><div id="tipps"></div>
@@ -73,5 +109,6 @@
 <div id="tip" hidden></div>
 <script src="logik.js"></script>
 <script src="app.js"></script>
+<script src="bank.js"></script>
 </body>
 </html>

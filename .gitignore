@@ -1,3 +1,5 @@
 # Kontoauszüge gehören nie in dieses öffentliche Repository
 *.csv
 *.CSV
+# Zugangsschlüssel ebenso wenig
+*.pem

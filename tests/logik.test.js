@@ -71,4 +71,20 @@ test("Beispieldaten ergeben Fixkosten, Tipps und Unklares", () => {
   for (const n of ["Netflix", "Spotify", "Hausverwaltung Muster", "Energie AG", "Clever Fit"]) assert.ok(a.fix.some((f) => f.name === n), n);
   assert.ok(L.tips(a, String).some((t) => t.titel === "Netflix ist teurer geworden"));
   assert.ok(L.unknowns(a).length >= 2);
+  const n = L.kommende(a);
+  assert.deepEqual([n[0].d, n[0].name], ["2026-12-02", "Hausverwaltung Muster"]);
+  assert.equal(n.length, a.fix.length);
+});
+test("Umsätze der Bankschnittstelle", () => {
+  const u = (o) => ({ booking_date: "2026-12-01", transaction_amount: { amount: "14.99", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", ...o });
+  const r = L.ausBank([u({ creditor: { name: "Netflix" }, remittance_information: ["SVWZ+Abo", "Dez"] }), u({ status: "PDNG" }), u({ transaction_amount: { amount: "5", currency: "USD" } }), u({ credit_debit_indicator: "CRDT", debtor: { name: "Firma" } })], "K");
+  assert.deepEqual(r.tx.map((x) => [x.c, x.p, x.t]), [[-1499, "Netflix", "Abo · Dez"], [1499, "Firma", ""]]);
+  assert.equal(r.fremdwaehrung, 1);
+});
+test("Neuer Abruf ersetzt den Zeitraum und behält Älteres", () => {
+  const alt = [b("2026-03-10", -1, "vorläufig"), b("2026-03-01", -2, "x"), b("2026-01-01", -3, "alt"), b("2026-03-10", -9, "y", "", "B")];
+  const m = L.ersetzeTx(alt, [b("2026-03-10", -1, "endgültig"), b("2026-03-12", -4, "neu")], "K", "2026-03-05");
+  assert.deepEqual(m.tx.map((x) => x.p).sort(), ["alt", "endgültig", "neu", "x", "y"]);
+  assert.equal(m.neu, 1);
+  assert.equal(L.ersetzeTx(alt, [], "K", "2026-03-05").tx, alt);
 });

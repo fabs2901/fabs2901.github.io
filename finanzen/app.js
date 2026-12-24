@@ -2,7 +2,7 @@
   "use strict";
   const L = window.Logik, K = L.KATEGORIEN, $ = (id) => document.getElementById(id);
   const SPEICHER = "finanzen-verschluesselt";
-  const leer = () => ({ tx: [], konten: {}, regeln: {}, fix: {} });
+  const leer = () => ({ tx: [], konten: {}, regeln: {}, fix: {}, budget: {}, staende: {} });
   let state = leer(), a = null, istDemo = false, schloss = null, anzahl = 50, kuerzen = {};
 
   const nf = new Intl.NumberFormat("de-AT", { style: "currency", currency: "EUR" });
@@ -51,7 +51,13 @@
     return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salz, iterations: 600000 }, roh, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
   let reihe = Promise.resolve();
+  let bankSpeicher = null; // gesetzt, wenn die Seite vom eigenen Programm kommt
   function sichern() {
+    if (bankSpeicher) {
+      if (istDemo) return reihe;
+      const kopie = JSON.parse(JSON.stringify(state));
+      return (reihe = reihe.then(() => bankSpeicher(kopie)).catch((e) => melde("Speichern hat nicht geklappt. " + e.message)));
+    }
     if (!schloss || istDemo) return reihe;
     const s = schloss, klar = new TextEncoder().encode(JSON.stringify(state));
     // Nacheinander schreiben, damit nie ein älterer Stand einen neueren überschreibt.
@@ -74,7 +80,7 @@
     a = L.analyze(state);
     $("auswertung").hidden = !a;
     $("loeschen").hidden = !a; $("loeschen").textContent = istDemo ? "Beispieldaten schließen" : "Alle Daten löschen";
-    $("speichern").hidden = !a || istDemo || !!schloss;
+    $("speichern").hidden = !a || istDemo || !!schloss || !!bankSpeicher;
     $("demo").hidden = !!a;
     $("konten").replaceChildren(...Object.keys(state.konten).map((k) => el("option", { value: k })));
     if (!a) return;
@@ -85,7 +91,7 @@
     const kf = $("kat-filter").value;
     $("kat-filter").replaceChildren(el("option", { value: "" }, "Alle"), ...Object.entries(K).map(([k, n]) => el("option", { value: k }, n)));
     $("kat-filter").value = kf;
-    ueberblick(); verlauf(); unklar(); fixkosten(); sparen(); buchungen();
+    ueberblick(); verlauf(); budget(); kommend(); unklar(); fixkosten(); sparen(); buchungen();
   }
 
   const gewaehlt = () => ($("zeitraum").value ? [$("zeitraum").value] : a.volle);
@@ -99,7 +105,8 @@
       kachel("Ausgaben" + (schnitt ? " pro Monat" : ""), eur0(s.aus), s.ein ? "bei " + eur0(s.ein) + " Einnahmen" : "keine Einnahmen erkannt"),
       kachel("Davon Fixkosten", eur0(s.fix), anteil(s.fix)),
       kachel("Davon variabel", eur0(s.variabel), anteil(s.variabel)),
-      kachel(uebrig < 0 ? "Fehlbetrag" : "Bleibt übrig", eur0(Math.abs(uebrig)), s.gespart > 0 ? "davon " + eur0(s.gespart) + " weggelegt oder umgebucht" : "Einnahmen minus Ausgaben"));
+      kachel(uebrig < 0 ? "Fehlbetrag" : "Bleibt übrig", eur0(Math.abs(uebrig)), s.gespart > 0 ? "davon " + eur0(s.gespart) + " weggelegt oder umgebucht" : "Einnahmen minus Ausgaben"),
+      ...Object.entries(state.staende).filter(([, c]) => c !== null).map(([n, c]) => kachel("Kontostand", eur(c), n)));
     $("kat-unter").textContent = (schnitt ? "Schnitt pro Monat" : monat($("zeitraum").value)) + ". Tippe auf eine Kategorie, um die Buchungen zu sehen.";
     const kat = Object.entries(s.kat).filter(([, v]) => v >= 1).sort((x, y) => y[1] - x[1]), max = kat.length ? kat[0][1] : 1;
     $("kategorien").replaceChildren(...kat.map(([k, v]) => mitTip(el("button", { className: "balken", on: { click: () => {
@@ -123,6 +130,29 @@
       const q = a.proMonat[m];
       return el("tr", null, td(monat(m) + (a.volle.includes(m) ? "" : " (unvollständig)")), ...[q.ein, q.fix, q.variabel, q.fix + q.variabel].map((x) => td(eur(x), "zahl")));
     })));
+  }
+
+  function budget() {
+    const m = $("zeitraum").value || a.monate[a.monate.length - 1], kat = a.proMonat[m].kat, schnitt = L.summary(a, a.volle).kat;
+    const l = Object.entries(state.budget).sort((x, y) => y[1] - x[1]);
+    $("budget-unter").textContent = l.length ? monat(m) : "Leg fest, wie viel du pro Kategorie im Monat höchstens ausgeben willst.";
+    $("budget").replaceChildren(...l.map(([k, max]) => {
+      const ist = kat[k] || 0, rest = max - ist;
+      return el("div", { className: "budget" }, el("span", null, el("strong", null, K[k]), " " + eur0(ist) + " von " + eur0(max)),
+        el("span", { className: "zahl" }, rest < 0 ? "⚠ " + eur0(-rest) + " drüber" : "noch " + eur0(rest)),
+        el("button", { "aria-label": "Budget für " + K[k] + " entfernen", on: { click: () => { delete state.budget[k]; geaendert(); } } }, "×"),
+        el("div", { className: "messer" }, el("i", { style: { width: Math.max(0, Math.min(100, ist / max * 100)) + "%" } })));
+    }));
+    const alt = $("budget-kat").value;
+    $("budget-kat").replaceChildren(...Object.entries(K).filter(([k]) => !L.KEINE_AUSGABE.has(k) && k !== "unklar").map(([k, n]) =>
+      el("option", { value: k }, n + (schnitt[k] >= 100 ? " (sonst " + eur0(schnitt[k]) + ")" : ""))));
+    $("budget-kat").value = alt || "essen";
+  }
+
+  function kommend() {
+    const l = L.kommende(a);
+    $("kommend-unter").textContent = l.length ? "In den 31 Tagen nach der letzten Buchung erwartet: " + eur(l.reduce((s, x) => s + x.c, 0)) + "." : "Sobald Fixkosten erkannt sind, siehst du hier, was als Nächstes abgebucht wird.";
+    $("kommend").replaceChildren(...l.map((x) => el("div", { className: "tipp" }, el("div", null, x.name, el("small", null, "um den " + datum(x.d))), el("div", null, eur(x.c)))));
   }
 
   function unklar() {
@@ -210,10 +240,17 @@
       if (!confirm("Alle Buchungen, Zuordnungen und gespeicherten Daten in diesem Browser löschen?")) return;
       localStorage.removeItem(SPEICHER); schloss = null;
     }
+    const warDemo = istDemo;
     state = leer(); istDemo = false; kuerzen = {}; $("pw-neu").hidden = true; zeichnen(); melde("");
+    if (bankSpeicher && !warDemo) sichern();
   });
-  $("zeitraum").addEventListener("change", () => { anzahl = 50; ueberblick(); buchungen(); });
+  $("zeitraum").addEventListener("change", () => { anzahl = 50; ueberblick(); budget(); buchungen(); });
   for (const id of ["suche", "kat-filter"]) $(id).addEventListener("input", () => { anzahl = 50; buchungen(); });
+  $("budget-plus").addEventListener("click", () => {
+    const e = Math.round(Number($("budget-euro").value) * 100);
+    if (!(e > 0)) return $("budget-euro").focus();
+    state.budget[$("budget-kat").value] = e; $("budget-euro").value = ""; geaendert();
+  });
   $("mehr").addEventListener("click", () => { anzahl += 100; buchungen(); });
 
   $("speichern").addEventListener("click", () => { $("pw-neu").hidden = false; $("pw1").focus(); });
@@ -241,5 +278,12 @@
     if (!confirm("Ohne Passwort sind die gespeicherten Daten nicht lesbar. Löschen und neu anfangen?")) return;
     localStorage.removeItem(SPEICHER); gesperrt(false); melde("");
   });
+  window.App = {
+    el, melde,
+    stand: () => (istDemo ? leer() : state),
+    uebernehmen(neu, nurAnzeigen) { state = Object.assign(leer(), neu); istDemo = false; zeichnen(); if (!nurAnzeigen) sichern(); },
+    sparkonto(konto, spar) { if (istDemo) return; state.konten[konto] = { spar }; geaendert(); },
+    speicher(fn) { bankSpeicher = fn; $("entsperren").hidden = true; $("import").hidden = true; },
+  };
   gesperrt(!!localStorage.getItem(SPEICHER));
 })();
