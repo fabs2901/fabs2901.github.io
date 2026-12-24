@@ -85,7 +85,7 @@
     $("konten").replaceChildren(...Object.keys(state.konten).map((k) => el("option", { value: k })));
     if (!a) return;
     const alt = $("zeitraum").value;
-    $("zeitraum").replaceChildren(el("option", { value: "" }, a.volle.length > 1 ? "Schnitt aus " + a.volle.length + " vollen Monaten" : "Voller Monat"),
+    $("zeitraum").replaceChildren(el("option", { value: "" }, a.basis.length > 1 ? "Schnitt aus " + a.basis.length + " vollen Monaten" : "Voller Monat"),
       ...[...a.monate].reverse().map((m) => el("option", { value: m }, monat(m) + (a.volle.includes(m) ? "" : " (unvollständig)"))));
     $("zeitraum").value = a.monate.includes(alt) ? alt : "";
     const kf = $("kat-filter").value;
@@ -94,10 +94,10 @@
     ueberblick(); verlauf(); budget(); kommend(); unklar(); fixkosten(); sparen(); buchungen();
   }
 
-  const gewaehlt = () => ($("zeitraum").value ? [$("zeitraum").value] : a.volle);
+  const gewaehlt = () => ($("zeitraum").value ? [$("zeitraum").value] : a.basis);
 
   function ueberblick() {
-    const s = L.summary(a, gewaehlt()), schnitt = !$("zeitraum").value;
+    const schnitt = !$("zeitraum").value, s = L.summary(a, gewaehlt(), schnitt);
     const kachel = (name, wert, unter) => el("div", { className: "kachel" }, el("span", null, name), el("b", null, wert), el("span", null, unter));
     const anteil = (x) => (s.aus > 0 ? Math.round(x / s.aus * 100) + " % der Ausgaben" : "");
     const uebrig = s.ein - s.aus;
@@ -133,7 +133,7 @@
   }
 
   function budget() {
-    const m = $("zeitraum").value || a.monate[a.monate.length - 1], kat = a.proMonat[m].kat, schnitt = L.summary(a, a.volle).kat;
+    const m = $("zeitraum").value || a.monate[a.monate.length - 1], kat = a.proMonat[m].kat, schnitt = L.summary(a, a.basis, true).kat;
     const l = Object.entries(state.budget).sort((x, y) => y[1] - x[1]);
     $("budget-unter").textContent = l.length ? monat(m) : "Leg fest, wie viel du pro Kategorie im Monat höchstens ausgeben willst.";
     $("budget").replaceChildren(...l.map(([k, max]) => {
@@ -150,9 +150,17 @@
   }
 
   function kommend() {
-    const l = L.kommende(a);
+    const l = L.kommende(a, 31), selten = L.kommende(a, 400).filter((x) => x.monate > 1);
+    const zeile = (x) => el("div", { className: "tipp" }, el("div", null, x.name, el("small", null, "um den " + datum(x.d) + (x.monate > 1 ? " · " + (x.vermutet ? "vermutlich " : "") + x.rhythmus : ""))), el("div", null, eur(x.c)));
     $("kommend-unter").textContent = l.length ? "In den 31 Tagen nach der letzten Buchung erwartet: " + eur(l.reduce((s, x) => s + x.c, 0)) + "." : "Sobald Fixkosten erkannt sind, siehst du hier, was als Nächstes abgebucht wird.";
-    $("kommend").replaceChildren(...l.map((x) => el("div", { className: "tipp" }, el("div", null, x.name, el("small", null, "um den " + datum(x.d))), el("div", null, eur(x.c)))));
+    $("kommend").replaceChildren(...l.map(zeile), ...(selten.length ? [
+      el("h3", null, "Jährliche und andere seltene Zahlungen"),
+      el("p", { className: "leise" }, "Leg dafür " + eur(selten.reduce((s, x) => s + x.proMonat, 0)) + " im Monat zurück, dann trifft dich keine unerwartet."), ...selten.map(zeile)] : []));
+  }
+
+  function rhythmusWahl(x, wert) {
+    return el("select", { "aria-label": "Rhythmus von " + (x.name || x.p || x.t), on: { change: (e) => { state.fix[x.key] = e.target.value || false; geaendert(); } } },
+      ...[["", "nicht fix"], ...L.RHYTHMEN.map((r) => [r.name, r.name])].map(([v, n]) => el("option", { value: v, selected: v === wert }, n)));
   }
 
   function unklar() {
@@ -166,11 +174,10 @@
   function fixkosten() {
     const sum = a.fix.filter((f) => f.aktiv).reduce((s, f) => s + f.proMonat, 0);
     const zeilen = a.fix.map((f) => el("tr", { className: f.aktiv ? "" : "alt" },
-      td([f.name, el("small", null, K[f.k] + (f.aktiv ? "" : " · zuletzt " + datum(f.zuletzt) + ", vermutlich beendet"))], "name"),
-      td(f.rhythmus), td(eur(f.betrag), "zahl"), td(f.aktiv ? eur(f.proMonat) : "–", "zahl"),
-      td(el("button", { "aria-label": f.name + " ist nicht fix", on: { click: () => { state.fix[f.key] = false; geaendert(); } } }, "Nicht fix"))));
-    zeilen.push(el("tr", null, td(el("strong", null, "Laufende Fixkosten")), td(""), td(""), td(el("strong", null, eur(sum)), "zahl"), td("")));
-    $("fix").replaceChildren(a.fix.length ? tabelle(["Zahlung", "Rhythmus", "#Betrag", "#Pro Monat", ""], zeilen)
+      td([f.name, el("small", null, K[f.k] + (f.aktiv ? "" : " · zuletzt " + datum(f.zuletzt) + ", vermutlich beendet") + (f.vermutet ? " · bisher einmal abgebucht, Rhythmus vermutet" : ""))], "name"),
+      td(rhythmusWahl(f, f.rhythmus)), td(eur(f.betrag), "zahl"), td(f.aktiv ? eur(f.proMonat) : "–", "zahl")));
+    zeilen.push(el("tr", null, td(el("strong", null, "Laufende Fixkosten")), td(""), td(""), td(el("strong", null, eur(sum)), "zahl")));
+    $("fix").replaceChildren(a.fix.length ? tabelle(["Zahlung", "Rhythmus", "#Betrag", "#Pro Monat"], zeilen)
       : el("p", null, "Noch keine regelmäßigen Zahlungen erkannt. Dafür braucht die App Umsätze aus mindestens zwei bis drei Monaten."));
   }
 
@@ -181,7 +188,7 @@
       x.jahr ? el("div", null, el("strong", null, eur0(x.jahr)), el("small", null, "im Jahr")) : el("div", null, el("small", null, monat(x.monat)))))
       : [el("p", null, "Noch keine Auffälligkeiten. Mehr Monate und weniger unklare Buchungen machen die Hinweise besser.")]));
     const variabel = {};
-    for (const x of a.eigen) if (!x.fix && !L.KEINE_AUSGABE.has(x.k) && a.volle.includes(x.d.slice(0, 7))) variabel[x.k] = (variabel[x.k] || 0) - x.c / a.volle.length;
+    for (const x of a.eigen) if (!x.fix && !L.KEINE_AUSGABE.has(x.k) && a.basis.includes(x.d.slice(0, 7))) variabel[x.k] = (variabel[x.k] || 0) - x.c / a.basis.length;
     const top = Object.entries(variabel).filter(([k, v]) => k !== "unklar" && v >= 500).sort((x, y) => y[1] - x[1]).slice(0, 7);
     const summe = () => {
       const s = top.reduce((q, [k, v]) => q + v * (kuerzen[k] || 0) / 100, 0);
@@ -206,7 +213,7 @@
       const spar = state.konten[x.a] && state.konten[x.a].spar;
       return el("tr", null, td(datum(x.d)), td([x.p || x.t.slice(0, 120), el("small", null, [x.p ? x.t.slice(0, 120) : "", x.a].filter(Boolean).join(" · "))], "name"), td(eur(x.c), "zahl"),
         td(spar ? K.umbuchung : katWahl(x, x.k)),
-        td(x.c < 0 && !spar && !L.KEINE_AUSGABE.has(x.k) ? el("input", { type: "checkbox", checked: x.fix, "aria-label": "Fixkosten: " + (x.p || x.t), on: { change: (e) => { state.fix[x.key] = e.target.checked; geaendert(); } } }) : ""));
+        td(x.c < 0 && !spar && !L.KEINE_AUSGABE.has(x.k) ? rhythmusWahl(x, x.fix) : ""));
     })));
     $("mehr").hidden = l.length <= anzahl;
   }

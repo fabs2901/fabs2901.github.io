@@ -23,7 +23,7 @@
     ["spiele", /\b(steam|steamgames|steampowered|valve|playstation|sony interactive|nintendo|xbox|epic games|riot games|blizzard|battle\.?net|ea games|electronic arts|ubisoft|roblox|supercell|twitch|gamestop|instant gaming|g2a|eneba|kinguin|bet365|bwin|tipico|win2day|admiral|lotterien|lotto|casino|interwetten)\b/],
     ["abo", /\b(netflix|spotify|disney ?plus|disney\+|dazn|sky|paramount|wow tv|crunchyroll|audible|apple\.com\/bill|itunes|icloud|openai|chatgpt|anthropic|claude\.ai|adobe|canva|microsoft 365|dropbox|patreon|onlyfans|abo|abonnement|zeitung|kronen zeitung|der standard|orf beitrag|orf-beitrag|rundfunkbeitrag)\b/],
     ["telefon", /\b(a1 telekom|a1 austria|a1\.net|magenta|t-mobile|telekom|hutchison|drei austria|spusu|hot telekom|yesss|bob|lidl connect|liwest|vodafone|telefonica|o2|1&1|congstar|internet|mobilfunk)\b/],
-    ["versicherung", /\b(\w*versicherung\w*|uniqa|allianz|generali|wiener staedtische|wuestenrot|zuerich vers\w*|helvetia|donau vers\w*|merkur vers\w*|ergo|huk|axa|oeamtc|adac|arboe)\b/],
+    ["versicherung", /\b(\w*versicherung\w*|uniqa|allianz|generali|wiener staedtische|wuestenrot|zuerich vers\w*|helvetia|donau vers\w*|merkur vers\w*|ergo|huk|axa|vav|muki|hdi|grawe|nuernberger|zurich|polizze\w*|haftpflicht\w*|kasko|oeamtc|adac|arboe)\b/],
     ["wohnen", /\b(miete|mietzins|kaltmiete|warmmiete|betriebskosten|hausverwaltung|wohnbau\w*|genossenschaft|wohnungs\w*|gemeindeabgaben|grundsteuer|strom|energie\w*|stadtwerke|wien energie|energie ag|eww|verbund|linz ag|netz ooe|evn|kelag|fernwaerme|erdgas|heizung|e\.on|vattenfall)\b/],
     ["kredit", /\b(kredit(?!karte)\w*|darlehen|leasing|ratenzahlung|santander|klarna rate\w*|bnpl|annuitaet)\b/],
     ["gebuehren", /\b(kontofuehrung\w*|kontogebuehr\w*|bankgebuehr\w*|sollzinsen|ueberziehung\w*|kartengebuehr\w*|jahresgebuehr|entgelt|spesen|mahngebuehr\w*|abschluss|kest)\b/],
@@ -250,8 +250,20 @@
     { name: "monatlich", monate: 1, von: 24, bis: 38, min: 3 },
     { name: "vierteljährlich", monate: 3, von: 80, bis: 101, min: 3 },
     { name: "halbjährlich", monate: 6, von: 170, bis: 195, min: 3 },
-    { name: "jährlich", monate: 12, von: 345, bis: 385, min: 2 },
+    { name: "jährlich", monate: 12, von: 330, bis: 400, min: 2 },
   ];
+
+  const JAHR = RHYTHMEN[3];
+  const JAEHRLICH = /\b(jaehrlich\w*|jahrespraemie|jahresbeitrag|jahresgebuehr|jahresabo|jahreskarte|jahresrechnung|jahresvignette|mitgliedsbeitrag|kfz-?steuer|klimaticket)\b/;
+
+  function eintrag(c, r, ende, vermutet) {
+    const last = c[c.length - 1];
+    return {
+      key: last.key, name: last.p || last.key, k: last.k, rhythmus: r.name, monate: r.monate, vermutet: !!vermutet,
+      betrag: -last.c, proMonat: Math.round(-last.c / r.monate), erster: -c[0].c, seit: c[0].d, zuletzt: last.d, tx: c,
+      aktiv: tage(last.d, ende) <= r.bis + 7,
+    };
+  }
 
   function findRecurring(list, ende) {
     const gruppen = new Map(), out = [];
@@ -260,28 +272,37 @@
       if (!gruppen.has(x.key)) gruppen.set(x.key, []);
       gruppen.get(x.key).push(x);
     }
-    for (const [key, g] of gruppen) {
+    for (const g of gruppen.values()) {
       // Ähnliche Beträge bündeln, damit z. B. zwei Abos beim selben Anbieter getrennt bleiben.
-      const cluster = [];
+      const cluster = [], einzeln = [];
       for (const x of [...g].sort((a, b) => b.c - a.c)) {
         const c = cluster[cluster.length - 1];
         if (c && -x.c <= -c[0].c * 1.25) c.push(x); else cluster.push([x]);
       }
       for (const c of cluster) {
         c.sort((a, b) => (a.d < b.d ? -1 : 1));
-        if (c.length < 2) continue;
+        if (c.length < 2) { einzeln.push(c[0]); continue; }
         const gaps = c.slice(1).map((x, i) => tage(c[i].d, x.d));
         const m = median(gaps);
         const r = RHYTHMEN.find((q) => m >= q.von && m <= q.bis);
         if (!r) continue;
-        const min = FIX_TYPISCH.has(c[0].k) ? 2 : r.min;
-        if (c.length < min || gaps.filter((q) => q >= r.von && q <= r.bis).length / gaps.length < 0.7) continue;
-        const last = c[c.length - 1];
-        out.push({
-          key, name: last.p || key, k: last.k, rhythmus: r.name, betrag: -last.c, proMonat: Math.round(-last.c / r.monate),
-          erster: -c[0].c, seit: c[0].d, zuletzt: last.d, tx: c,
-          aktiv: tage(last.d, ende) <= r.bis + 7,
-        });
+        const typisch = FIX_TYPISCH.has(c[0].k);
+        if (c.length < (typisch ? 2 : r.min) || gaps.filter((q) => q >= r.von && q <= r.bis).length / gaps.length < 0.7) continue;
+        // Zwei zufällige Einkäufe im Jahresabstand sind noch keine Fixkosten.
+        if (r === JAHR && !typisch && -c[c.length - 1].c > -c[0].c * 1.1) continue;
+        out.push(eintrag(c, r, ende));
+      }
+      // Jahreszahlungen, deren Betrag sich stark geändert hat (z. B. andere Prämienstufe), und solche, die erst einmal vorkamen.
+      einzeln.sort((a, b) => (a.d < b.d ? -1 : 1));
+      while (einzeln.length) {
+        const c = [einzeln.shift()], stichwort = JAEHRLICH.test(norm(c[0].p + " " + c[0].t));
+        if (!stichwort && !FIX_TYPISCH.has(c[0].k)) continue;
+        for (let i = 0; i < einzeln.length; i++) {
+          const abstand = tage(c[c.length - 1].d, einzeln[i].d);
+          if (abstand >= JAHR.von && abstand <= JAHR.bis) c.push(einzeln.splice(i--, 1)[0]);
+        }
+        // Eine neue Versicherung könnte auch monatlich sein: ohne Stichwort erst abwarten, ob eine zweite Abbuchung folgt.
+        if (c.length > 1 || stichwort || (c[0].k === "versicherung" && tage(c[0].d, ende) > 38)) out.push(eintrag(c, JAHR, ende, c.length < 2));
       }
     }
     return out;
@@ -323,54 +344,67 @@
     let volle = monate.filter((m, i) =>
       !(i === 0 && +von.slice(8) > 5) && !(i === monate.length - 1 && +bis.slice(8) < 25));
     if (!volle.length) volle = monate;
+    const basis = volle.slice(-12); // Durchschnitte über höchstens das letzte Jahr
 
     const eigen = list.filter((x) => !(state.konten[x.a] && state.konten[x.a].spar));
     let fix = findRecurring(eigen, bis).filter((f) => state.fix[f.key] !== false);
+    // Was du selbst festlegst, gilt vor der Erkennung: true = fix, sonst der Name des Rhythmus.
     for (const key of Object.keys(state.fix)) {
-      if (!state.fix[key] || fix.some((f) => f.key === key)) continue;
+      const wahl = state.fix[key], r = RHYTHMEN.find((q) => q.name === wahl) || (wahl ? RHYTHMEN[0] : null);
+      if (!r) continue;
+      const da = fix.filter((f) => f.key === key);
+      if (da.length) {
+        if (wahl !== true) fix = fix.map((f) => (f.key === key ? eintrag(f.tx, r, bis) : f));
+        continue;
+      }
       const g = eigen.filter((x) => x.key === key && x.c < 0 && !KEINE_AUSGABE.has(x.k)).sort((a, b) => (a.d < b.d ? -1 : 1));
       if (!g.length) continue;
-      const inVollen = g.filter((x) => volle.includes(monatVon(x.d)));
-      const last = g[g.length - 1];
-      fix.push({ key, name: last.p || key, k: last.k, rhythmus: "von dir markiert", betrag: -last.c,
-        proMonat: Math.round(-inVollen.reduce((s, x) => s + x.c, 0) / volle.length), erster: -last.c, seit: g[0].d, zuletzt: last.d, tx: g, aktiv: true });
+      const e = eintrag(g, r, bis);
+      // Monatliche Zahlungen mit wechselndem Betrag zählen mit ihrem Schnitt.
+      if (r.monate === 1 && g.length > 1) e.proMonat = Math.round(-g.filter((x) => basis.includes(monatVon(x.d))).reduce((s, x) => s + x.c, 0) / basis.length) || e.proMonat;
+      fix.push(e);
     }
     fix.sort((a, b) => b.proMonat - a.proMonat);
-    for (const f of fix) for (const x of f.tx) x.fix = true;
+    for (const f of fix) for (const x of f.tx) x.fix = f.rhythmus;
 
     const proMonat = {};
-    for (const m of monate) proMonat[m] = { ein: 0, fix: 0, variabel: 0, gespart: 0, kat: {} };
+    for (const m of monate) proMonat[m] = { ein: 0, fix: 0, variabel: 0, gespart: 0, kat: {}, katVar: {} };
     for (const x of eigen) {
       const m = proMonat[monatVon(x.d)];
       if (x.k === "einnahme") m.ein += x.c;
       else if (x.k === "umbuchung") m.gespart -= x.c;
-      else { m[x.fix ? "fix" : "variabel"] -= x.c; m.kat[x.k] = (m.kat[x.k] || 0) - x.c; }
+      else { m[x.fix ? "fix" : "variabel"] -= x.c; m.kat[x.k] = (m.kat[x.k] || 0) - x.c; if (!x.fix) m.katVar[x.k] = (m.katVar[x.k] || 0) - x.c; }
     }
-    return { list, eigen, von, bis, monate, volle, fix, proMonat };
+    return { list, eigen, von, bis, monate, volle, basis, fix, proMonat };
   }
 
-  /* Summe bzw. Monatsschnitt über die gewählten Monate */
-  function summary(a, monate) {
+  /* Summe bzw. Monatsschnitt über die gewählten Monate. verteilt: seltene Fixkosten zählen mit ihrem Monatsanteil. */
+  function summary(a, monate, verteilt) {
     const n = monate.length, s = { ein: 0, fix: 0, variabel: 0, gespart: 0, kat: {} };
     for (const m of monate) {
       const p = a.proMonat[m];
       for (const f of ["ein", "fix", "variabel", "gespart"]) s[f] += p[f] / n;
       for (const k in p.kat) s.kat[k] = (s.kat[k] || 0) + p.kat[k] / n;
     }
+    if (verteilt) for (const f of a.fix) {
+      if (!f.aktiv || f.monate === 1) continue;
+      const diff = f.proMonat + f.tx.filter((x) => monate.includes(monatVon(x.d))).reduce((q, x) => q + x.c, 0) / n;
+      s.fix += diff; s.kat[f.k] = (s.kat[f.k] || 0) + diff;
+    }
     s.aus = s.fix + s.variabel;
     return s;
   }
 
-  /* Erwartete Fixkosten in den 31 Tagen nach der letzten Buchung */
-  function kommende(a) {
-    const bis = new Date(Date.parse(a.bis) + 31 * 864e5).toISOString().slice(0, 10), out = [];
+  /* Erwartete Fixkosten in den Tagen nach der letzten Buchung */
+  function kommende(a, spanne) {
+    const bis = new Date(Date.parse(a.bis) + spanne * 864e5).toISOString().slice(0, 10), out = [];
     for (const f of a.fix) {
       const r = RHYTHMEN.find((x) => x.name === f.rhythmus);
       if (!f.aktiv || !r) continue;
       const [y, m, d] = f.zuletzt.split("-").map(Number);
       const letzter = new Date(Date.UTC(y, m - 1 + r.monate + 1, 0)).getUTCDate();
       const am = new Date(Date.UTC(y, m - 1 + r.monate, Math.min(d, letzter))).toISOString().slice(0, 10);
-      if (am <= bis) out.push({ d: am, name: f.name, k: f.k, c: f.betrag });
+      if (am <= bis) out.push({ d: am, name: f.name, k: f.k, c: f.betrag, monate: f.monate, proMonat: f.proMonat, rhythmus: f.rhythmus, vermutet: f.vermutet });
     }
     return out.sort((x, y) => (x.d < y.d ? -1 : 1));
   }
@@ -387,8 +421,8 @@
   }
 
   function tips(a, eur) {
-    const out = [], n = a.volle.length;
-    const voll = a.eigen.filter((x) => a.volle.includes(monatVon(x.d)) && x.c < 0);
+    const out = [], n = a.basis.length;
+    const voll = a.eigen.filter((x) => a.basis.includes(monatVon(x.d)) && x.c < 0);
     const abos = a.fix.filter((f) => f.aktiv && f.k === "abo");
     if (abos.length) {
       const s = abos.reduce((q, f) => q + f.proMonat, 0);
@@ -396,7 +430,7 @@
         text: abos.map((f) => f.name + " " + eur(f.proMonat)).join(", ") + " im Monat. Welche davon nutzt du wirklich?" });
     }
     for (const f of a.fix) {
-      if (f.aktiv && f.tx.length > 2 && f.betrag - f.erster >= 100 && f.betrag > f.erster * 1.03)
+      if (f.aktiv && (f.tx.length > 2 || f.monate === 12) && f.betrag - f.erster >= 100 && f.betrag > f.erster * 1.03)
         out.push({ titel: f.name + " ist teurer geworden", jahr: Math.round((f.betrag - f.erster) * f.proMonat / f.betrag * 12),
           text: "Von " + eur(f.erster) + " auf " + eur(f.betrag) + ". Ein Anbieter- oder Tarifvergleich kann sich lohnen." });
     }
@@ -412,9 +446,9 @@
     out.sort((x, y) => y.jahr - x.jahr);
 
     if (n >= 3) {
-      const letzter = a.volle[n - 1], davor = a.volle.slice(Math.max(0, n - 4), n - 1), s = summary(a, davor);
-      for (const k of Object.keys(a.proMonat[letzter].kat)) {
-        const jetzt = a.proMonat[letzter].kat[k], sonst = s.kat[k] || 0;
+      const letzter = a.basis[n - 1], davor = a.basis.slice(Math.max(0, n - 4), n - 1);
+      for (const k of Object.keys(a.proMonat[letzter].katVar)) {
+        const jetzt = a.proMonat[letzter].katVar[k], sonst = davor.reduce((q, m) => q + (a.proMonat[m].katVar[k] || 0), 0) / davor.length;
         if (k !== "unklar" && sonst > 0 && jetzt - sonst >= 3000 && jetzt > sonst * 1.25)
           out.push({ titel: KATEGORIEN[k] + " zuletzt höher als sonst", monat: letzter,
             text: eur(jetzt) + " statt sonst " + eur(Math.round(sonst)) + " im Monat." });
@@ -440,10 +474,11 @@
       oft(4, 12, 48, ["Irish Pub", "Bar Central", "Club Nachtschicht"]); oft(2, 10, 60, ["Steam", "PlayStation Store"]);
       oft(2, 40, 65, ["OMV Tankstelle"]); oft(2, 15, 90, ["Amazon", "Zalando"]); oft(2, 12, 70, ["M. Beispiel", "SumUp Musterhandel"]);
       add(20, -60, "Bankomat Behebung");
+      if (i === 4) add(9, -318, "Motorrad Versicherung Muster", "Prämie");
     }
     return tx.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
   }
 
-  root.Logik = { KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, ausBank, ersetzeTx, payeeKey, classify, analyze, summary, kommende, unknowns, tips, demo };
+  root.Logik = { RHYTHMEN, KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, ausBank, ersetzeTx, payeeKey, classify, analyze, summary, kommende, unknowns, tips, demo };
   if (typeof module !== "undefined") module.exports = root.Logik;
 })(typeof window !== "undefined" ? window : globalThis);

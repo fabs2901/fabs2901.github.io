@@ -71,9 +71,11 @@ test("Beispieldaten ergeben Fixkosten, Tipps und Unklares", () => {
   for (const n of ["Netflix", "Spotify", "Hausverwaltung Muster", "Energie AG", "Clever Fit"]) assert.ok(a.fix.some((f) => f.name === n), n);
   assert.ok(L.tips(a, String).some((t) => t.titel === "Netflix ist teurer geworden"));
   assert.ok(L.unknowns(a).length >= 2);
-  const n = L.kommende(a);
+  const n = L.kommende(a, 31);
   assert.deepEqual([n[0].d, n[0].name], ["2026-12-02", "Hausverwaltung Muster"]);
-  assert.equal(n.length, a.fix.length);
+  assert.equal(n.length, a.fix.length - 1);
+  const m = L.kommende(a, 400).find((x) => x.monate === 12);
+  assert.deepEqual([m.name, m.d, m.proMonat, m.vermutet], ["Motorrad Versicherung Muster", "2027-08-09", 2650, true]);
 });
 test("Umsätze der Bankschnittstelle", () => {
   const u = (o) => ({ booking_date: "2026-12-01", transaction_amount: { amount: "14.99", currency: "EUR" }, credit_debit_indicator: "DBIT", status: "BOOK", ...o });
@@ -87,4 +89,26 @@ test("Neuer Abruf ersetzt den Zeitraum und behält Älteres", () => {
   assert.deepEqual(m.tx.map((x) => x.p).sort(), ["alt", "endgültig", "neu", "x", "y"]);
   assert.equal(m.neu, 1);
   assert.equal(L.ersetzeTx(alt, [], "K", "2026-03-05").tx, alt);
+});
+test("Jährliche Zahlungen", () => {
+  const f = (tx, o) => L.analyze(st([...tx, b("2026-12-20", -100, "Hofer")], o)).fix.map((x) => [x.name, x.rhythmus, x.proMonat, x.vermutet, x.aktiv]);
+  const moto = b("2026-04-02", -36000, "Uniqa", "Polizze Motorrad");
+  assert.deepEqual(f([moto]), [["Uniqa", "jährlich", 3000, true, true]]);
+  // Andere Prämienstufe: gehört trotzdem zusammen, nur der neue Betrag zählt
+  assert.deepEqual(f([b("2025-04-01", -60000, "Uniqa"), moto]), [["Uniqa", "jährlich", 3000, false, true]]);
+  // Monatliche und jährliche Polizze beim selben Versicherer
+  const mtl = ["08", "09", "10", "11", "12"].map((m) => b("2026-" + m + "-01", -2000, "Uniqa"));
+  assert.deepEqual(f([moto, ...mtl]).map((x) => x[1]).sort(), ["jährlich", "monatlich"]);
+  // Ganz neue Versicherung ohne Hinweis: abwarten; mit Stichwort sofort
+  assert.deepEqual(f([b("2026-12-01", -36000, "Uniqa")]), []);
+  assert.equal(f([b("2026-12-01", -36000, "Uniqa", "Jahresprämie")])[0][1], "jährlich");
+  // Einzelner Einkauf nicht, außer man legt es selbst fest; Erkennung lässt sich umstellen
+  const ding = b("2026-05-01", -12000, "Verein XY");
+  assert.deepEqual(f([ding]), []);
+  assert.deepEqual(f([ding], { fix: { "verein xy": "jährlich" } }), [["Verein XY", "jährlich", 1000, false, true]]);
+  assert.equal(f([moto], { fix: { uniqa: "halbjährlich" } })[0][2], 6000);
+  // Im Schnitt zählt der Monatsanteil, nicht die volle Summe im Zahlungsmonat
+  const a = L.analyze(st([b("2026-03-01", -100, "Hofer"), moto, b("2026-06-30", -100, "Hofer")]));
+  assert.equal(L.summary(a, a.basis, true).fix, 3000);
+  assert.equal(L.summary(a, ["2026-04"]).fix, 36000);
 });

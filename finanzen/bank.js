@@ -3,7 +3,7 @@
   "use strict";
   if (document.documentElement.dataset.bank !== "ja") return;
   const L = window.Logik, app = window.App, $ = (id) => document.getElementById(id), el = app.el;
-  let info = null, liste = [], laeuft = false;
+  let info = null, liste = [], laeuft = false, version = null;
 
   async function ruf(weg, inhalt) {
     let r;
@@ -11,7 +11,7 @@
       r = await fetch("/api/" + weg, { method: inhalt ? "POST" : "GET", headers: { "X-Finanzen": "1", "Content-Type": "application/json" }, body: inhalt ? JSON.stringify(inhalt) : undefined });
     } catch (e) { throw new Error("Das Programm auf deinem Computer läuft nicht mehr. Starte es bitte neu."); }
     const j = await r.json();
-    if (!r.ok) throw new Error(j.fehler);
+    if (!r.ok) throw Object.assign(new Error(j.fehler), { code: j.code });
     return j;
   }
   // Sperrt den Knopf während der Anfrage und zeigt Fehler an.
@@ -102,12 +102,27 @@
   }));
   $("b-abrufen").addEventListener("click", abrufen);
 
-  app.speicher((st) => ruf("daten", st));
+  async function neuLaden() {
+    info = await ruf("status"); version = info.version;
+    if (info.daten) app.uebernehmen(info.daten, true);
+    zeige();
+  }
+  app.speicher(async (st) => {
+    try { version = (await ruf("daten", { ...st, version })).version; }
+    catch (e) {
+      if (e.code !== "konflikt") throw e;
+      await neuLaden();
+      throw new Error(e.message + " Du siehst jetzt den neuesten Stand. Wiederhole bitte deine letzte Änderung.");
+    }
+  });
+  // Beim Zurückkehren zur App den Stand des anderen Geräts übernehmen.
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden || laeuft || !info) return;
+    try { if ((await ruf("status")).version !== version) await neuLaden(); } catch (e) { app.melde(e.message); }
+  });
   (async () => {
     try {
-      info = await ruf("status");
-      if (info.daten) app.uebernehmen(info.daten, true);
-      zeige();
+      await neuLaden();
       if (info.eingerichtet) ladeListe();
       const alt = app.stand().abgerufen;
       if (info.banken.length && (!alt || Date.now() - Date.parse(alt) > 8 * 36e5)) await abrufen();

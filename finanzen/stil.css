@@ -58,8 +58,8 @@ td input[type=checkbox] { min-height:0; width:18px; height:18px; margin:0; verti
   #unklar td, #fix td, #buch td { border:0; padding:0; } #unklar td:empty, #fix td:empty, #buch td:empty { display:none; }
   td.name { flex:1 1 60%; min-width:0; }
   #unklar td:nth-child(2)::after { content:" ×"; } #fix td:nth-child(4):not(:empty)::after { content:" / Monat"; }
-  #buch td:nth-child(1) { flex:1 0 100%; color:var(--leise); } #buch td:nth-child(5)::after { content:" fix"; }
-  #buch td:last-child:not(:has(input)) { display:none; }
+  #buch td:nth-child(1) { flex:1 0 100%; color:var(--leise); }
+  #buch td:last-child:not(:has(select)) { display:none; }
 }
 #bank ol { padding-left:20px; } #bank li { margin-bottom:8px; } #bank a { color:var(--s1); } #bank code { overflow-wrap:anywhere; background:var(--gitter); padding:2px 6px; border-radius:4px; }
 #bank details { margin-top:16px; } #bank summary { cursor:pointer; margin-bottom:12px; } #b-schritt2 { margin-top:16px; } #b-schritt2 button { margin-top:12px; }

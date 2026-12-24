@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- connect-src 'none': der Browser verbietet dieser Seite jede Datenübertragung nach außen. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="referrer" content="no-referrer">
 <title>Meine Ausgaben</title>
 <link rel="stylesheet" href="stil.css">
@@ -98,7 +100,7 @@
       <section class="karte"><h2>Kommende Abbuchungen</h2><p class="leise" id="kommend-unter"></p><div id="kommend"></div></section>
     </div>
     <section class="karte" id="unklar-karte"><h2>Unklare Ausgaben</h2><p class="leise">Wähle eine Kategorie. Die App merkt sich den Empfänger und ordnet alle seine Buchungen zu.</p><div id="unklar" class="breit"></div></section>
-    <section class="karte"><h2>Deine Fixkosten</h2><p class="leise">Erkannt an regelmäßigen, ähnlich hohen Abbuchungen. Vierteljährliche und jährliche Zahlungen sind auf den Monat umgerechnet.</p><div id="fix" class="breit"></div></section>
+    <section class="karte"><h2>Deine Fixkosten</h2><p class="leise">Erkannt an regelmäßigen, ähnlich hohen Abbuchungen. Seltenere Zahlungen sind auf den Monat umgerechnet. Stimmt ein Rhythmus nicht, stell ihn um. Fehlt eine Zahlung, such sie unten bei den Buchungen und wähle dort z. B. „jährlich“.</p><div id="fix" class="breit"></div></section>
     <section class="karte"><h2>Wo du sparen kannst</h2><div id="tipps"></div>
       <h3>Sparrechner</h3><p class="leise">Wie viel weniger möchtest du bei deinen variablen Ausgaben ausgeben?</p><div id="rechner"></div><p id="rechner-summe" class="summe" role="status"></p></section>
     <section class="karte" id="buchungen"><h2>Buchungen</h2>

@@ -30,6 +30,7 @@ function schreib(name, wert) {
 }
 let zugang = lies("zugang.json", null);   // { appId, pem }
 let banken = lies("banken.json", []);     // [{ id, name, land, gueltigBis, konten: [{ uid, konto, spar }] }]
+let version = crypto.randomUUID();         // ändert sich mit jedem Speichern der Buchungen
 let offen = null;                          // laufende Bankfreigabe { state, name, land }
 
 /* ---------- Enable Banking ---------- */
@@ -86,8 +87,14 @@ function kontostand(liste) {
 /* ---------- Schnittstelle für die App ---------- */
 const status = () => ({ eingerichtet: !!zugang, zurueck: ZURUECK, banken });
 const wege = {
-  "GET /api/status": async () => ({ ...status(), daten: lies("daten.json", null) }),
-  "POST /api/daten": async (b) => { if (!b || !Array.isArray(b.tx)) throw new Fehler("Ungültige Daten."); schreib("daten.json", b); return {}; },
+  "GET /api/status": async () => ({ ...status(), daten: lies("daten.json", null), version }),
+  "POST /api/daten": async (b) => { if (!b || !Array.isArray(b.tx)) throw new Fehler("Ungültige Daten."); 
+    // PC und Handy können gleichzeitig offen sein: ein veralteter Stand darf keinen neueren überschreiben.
+    if (b.version !== version) throw new Fehler("Die Daten wurden inzwischen auf einem anderen Gerät geändert.", "konflikt");
+    const { version: _, ...daten } = b;
+    schreib("daten.json", daten); version = crypto.randomUUID();
+    return { version };
+  },
   "POST /api/einrichten": async (b) => {
     const z = { appId: String(b.appId || "").trim(), pem: String(b.pem || "") };
     try { crypto.createPrivateKey(z.pem); } catch (e) { throw new Fehler("Das ist keine gültige Schlüsseldatei. Gesucht ist die .pem-Datei, die Enable Banking heruntergeladen hat."); }
@@ -136,7 +143,7 @@ const wege = {
   "POST /api/abrufen": async (b) => {
     const konten = [], fehler = [];
     for (const bank of banken) for (const k of bank.konten) {
-      const von = /^\d{4}-\d{2}-\d{2}$/.test((b.von || {})[k.konto]) ? b.von[k.konto] : new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+      const von = /^\d{4}-\d{2}-\d{2}$/.test((b.von || {})[k.konto]) ? b.von[k.konto] : new Date(Date.now() - 760 * 864e5).toISOString().slice(0, 10);
       try {
         const u = await umsaetze(k.uid, von);
         // Der Kontostand ist ein Extra: fehlt er, bleiben die Umsätze trotzdem brauchbar.
@@ -160,7 +167,11 @@ const server = http.createServer(async (req, res) => {
   const antwort = (code, typ, inhalt) => { res.writeHead(code, { "Content-Type": typ + "; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" }); res.end(inhalt); };
   const json = (code, o) => antwort(code, "application/json", JSON.stringify(o));
   // Nur die eigene Seite darf zugreifen: Host-Prüfung gegen DNS-Rebinding, eigener Header gegen fremde Webseiten.
-  if (!["localhost:" + PORT, "127.0.0.1:" + PORT].includes(req.headers.host)) return antwort(403, "text/plain", "Nicht erlaubt");
+  // Vom Handy kommt die Anfrage über "tailscale serve". Das setzt den Login-Header selbst und entfernt gefälschte;
+  // bei öffentlichem Zugriff (Funnel) fehlt er, dann bleibt die Tür zu.
+  const lokal = ["localhost:" + PORT, "127.0.0.1:" + PORT].includes(req.headers.host);
+  const tailnet = /^[a-z0-9.-]+\.ts\.net$/i.test(req.headers.host || "") && !!req.headers["tailscale-user-login"];
+  if (!lokal && !tailnet) return antwort(403, "text/plain", "Nicht erlaubt");
   const pfad = req.url.split("?")[0];
   if (!pfad.startsWith("/api/")) {
     const d = req.method === "GET" && DATEIEN[pfad];
@@ -178,7 +189,7 @@ const server = http.createServer(async (req, res) => {
     json(200, await weg(n ? JSON.parse(Buffer.concat(teile).toString("utf8")) : {}));
   } catch (e) {
     if (!(e instanceof Fehler)) console.error(e);
-    json(400, { fehler: e instanceof Fehler ? e.message : "Unerwarteter Fehler. Details stehen im Fenster des Programms." });
+    json(400, { fehler: e instanceof Fehler ? e.message : "Unerwarteter Fehler. Details stehen im Fenster des Programms.", code: e.code });
   }
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "Das Programm läuft schon: http://localhost:" + PORT : e.message); process.exit(1); });
