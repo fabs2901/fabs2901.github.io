@@ -101,7 +101,7 @@ svg.bild { display:block; width:100%; overflow:visible; } svg.bild text { font-f
   .innen { padding-left:40px; padding-right:40px; } .schmal { max-width:640px; }
   #menue { position:sticky; inset:0 0 auto; border:0; border-bottom:1px solid var(--linie); padding:10px calc(max(0px,(100vw - 1360px)/2) + 22px); gap:4px; justify-content:flex-start; }
   #menue a { flex:none; min-height:44px; padding:0 18px; font-size:.94rem; border-radius:22px; } #menue svg { display:none; } #menue a[aria-current] { background:var(--zart); }
-  #s-zuordnen { align-self:flex-start; } #hinweis { padding-left:40px; padding-right:40px; }
+  #s-zuordnen { align-self:flex-start; } #hinweis { padding-left:max(40px,calc((100vw - 1360px)/2 + 40px)); padding-right:max(40px,calc((100vw - 1360px)/2 + 40px)); }
   .daumen { min-height:0; } .wahl { margin-top:20px; }
   .raster { grid-template-columns:repeat(12,minmax(0,1fr)); }
 }

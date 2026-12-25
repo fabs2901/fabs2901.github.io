@@ -150,9 +150,16 @@
   function start() {
     const stand = L.kontostand(state), m = a.monate[a.monate.length - 1], p = a.proMonat[m], aus = p.fix + p.variabel, offen = L.unknowns(a).length;
     const alt = heute !== jetzt(), g = stand ? L.bisGehalt(a, stand, heute) : null;
-    $("s-stand").hidden = !!stand && !standOffen;
+    // Ist jedes Konto ein Sparkonto, gibt es nichts auszuwerten: dann hier umstellen lassen.
+    const namen = Object.keys(state.konten), nurSpar = namen.length > 0 && namen.every((k) => state.konten[k].spar);
+    $("s-alltag").hidden = !nurSpar;
+    $("s-alltag").replaceChildren(...(nurSpar ? namen : []).map((k) => el("button", { className: "haupt hell", on: { click: () => { state.konten[k] = { spar: false }; melde(""); geaendert(); } } }, namen.length > 1 ? k + " auswerten" : "Als Alltagskonto auswerten")));
+    $("s-stand").hidden = nurSpar || (!!stand && !standOffen);
     const bis = g && (g.gehalt ? "bis zum Gehalt am " + tagMonat(g.ziel) : "bis zum Monatsende");
-    if (!g) {
+    if (nurSpar) {
+      $("s-titel").textContent = "Noch kein Alltagskonto";
+      $("s-text").textContent = "Die App behandelt dein Konto als reines Sparkonto und wertet deshalb keine Ausgaben aus. Ist es dein normales Konto, stell es hier um.";
+    } else if (!g) {
       $("s-titel").textContent = "Wie viel ist noch frei?";
       $("s-text").textContent = "Trag einmal deinen Kontostand ein. Dann rechnet die App aus, wie viel du bis zum nächsten Gehalt pro Tag ausgeben kannst.";
     } else if (g.frei < 0) {
