@@ -11,7 +11,8 @@ const ORDNER = process.env.FINANZEN_ORDNER || path.join(os.homedir(), ".finanzen
 const APP = path.join(__dirname, "..", "finanzen");
 // Enable Banking verlangt https. Hier antwortet niemand per https: man kopiert die Adresse aus der Browserzeile in die App.
 const ZURUECK = "https://localhost:" + PORT + "/zurueck";
-const DATEIEN = { "/": ["index.html", "text/html"], "/stil.css": ["stil.css", "text/css"], "/app.js": ["app.js", "text/javascript"], "/bank.js": ["bank.js", "text/javascript"], "/logik.js": ["logik.js", "text/javascript"] };
+const DATEIEN = { "/": ["index.html", "text/html"], "/stil.css": ["stil.css", "text/css"], "/app.js": ["app.js", "text/javascript"], "/bank.js": ["bank.js", "text/javascript"], "/logik.js": ["logik.js", "text/javascript"],
+  "/manifest.json": ["manifest.json", "application/manifest+json"], "/schrift.woff2": ["schrift.woff2", "font/woff2"], "/icon.png": ["icon.png", "image/png"] };
 
 class Fehler extends Error { constructor(text, code) { super(text); this.code = code; } }
 
@@ -164,7 +165,7 @@ const wege = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const antwort = (code, typ, inhalt) => { res.writeHead(code, { "Content-Type": typ + "; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" }); res.end(inhalt); };
+  const antwort = (code, typ, inhalt) => { res.writeHead(code, { "Content-Type": typ + (/^(font|image)/.test(typ) ? "" : "; charset=utf-8"), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY" }); res.end(inhalt); };
   const json = (code, o) => antwort(code, "application/json", JSON.stringify(o));
   // Nur die eigene Seite darf zugreifen: Host-Prüfung gegen DNS-Rebinding, eigener Header gegen fremde Webseiten.
   // Vom Handy kommt die Anfrage über "tailscale serve". Das setzt den Login-Header selbst und entfernt gefälschte;
@@ -176,8 +177,8 @@ const server = http.createServer(async (req, res) => {
   if (!pfad.startsWith("/api/")) {
     const d = req.method === "GET" && DATEIEN[pfad];
     if (!d) return antwort(404, "text/plain", "Nicht gefunden");
-    let s = fs.readFileSync(path.join(APP, d[0]), "utf8");
-    if (pfad === "/") s = s.replaceAll("connect-src 'none'", "connect-src 'self'").replace("<html ", '<html data-bank="ja" ');
+    let s = fs.readFileSync(path.join(APP, d[0]));
+    if (pfad === "/") s = s.toString("utf8").replaceAll("connect-src 'none'", "connect-src 'self'").replace("<html ", '<html data-bank="ja" ');
     return antwort(200, d[1], s);
   }
   if (req.headers["x-finanzen"] !== "1") return json(403, { fehler: "Nicht erlaubt" });

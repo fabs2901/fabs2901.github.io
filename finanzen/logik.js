@@ -265,10 +265,22 @@
     };
   }
 
-  function findRecurring(list, ende) {
+  /* Steigt ein Preis im Lauf der Jahre stark, zerfällt die Zahlung in mehrere Gruppen. Schließt eine zeitlich an die andere an, ist es dieselbe. */
+  function verkette(fix, ende) {
+    const out = [];
+    for (const f of [...fix].sort((x, y) => (x.seit < y.seit ? -1 : 1))) {
+      const r = RHYTHMEN.find((q) => q.name === f.rhythmus);
+      const vor = out.findIndex((g) => { const t = tage(g.zuletzt, f.seit); return g.key === f.key && g.rhythmus === f.rhythmus && t >= r.von && t <= r.bis; });
+      if (vor < 0) out.push(f); else out[vor] = eintrag(out[vor].tx.concat(f.tx), r, ende);
+    }
+    return out;
+  }
+
+  /* nurKat: statt Ausgaben nur diese Kategorie prüfen, z. B. regelmäßiges Sparen */
+  function findRecurring(list, ende, nurKat) {
     const gruppen = new Map(), out = [];
     for (const x of list) {
-      if (x.c >= 0 || KEINE_AUSGABE.has(x.k) || NIE_FIX.has(x.k)) continue;
+      if (x.c >= 0 || (nurKat ? x.k !== nurKat : KEINE_AUSGABE.has(x.k) || NIE_FIX.has(x.k))) continue;
       if (!gruppen.has(x.key)) gruppen.set(x.key, []);
       gruppen.get(x.key).push(x);
     }
@@ -305,7 +317,7 @@
         if (c.length > 1 || stichwort || (c[0].k === "versicherung" && tage(c[0].d, ende) > 38)) out.push(eintrag(c, JAHR, ende, c.length < 2));
       }
     }
-    return out;
+    return verkette(out, ende);
   }
 
   function monatsListe(von, bis) {
@@ -375,16 +387,16 @@
       else if (x.k === "umbuchung") m.gespart -= x.c;
       else { m[x.fix ? "fix" : "variabel"] -= x.c; m.kat[x.k] = (m.kat[x.k] || 0) - x.c; if (!x.fix) m.katVar[x.k] = (m.katVar[x.k] || 0) - x.c; }
     }
-    return { list, eigen, von, bis, monate, volle, basis, fix, proMonat };
+    return { list, eigen, von, bis, monate, volle, basis, fix, proMonat, sparraten: findRecurring(eigen, bis, "umbuchung") };
   }
 
   /* Summe bzw. Monatsschnitt über die gewählten Monate. verteilt: seltene Fixkosten zählen mit ihrem Monatsanteil. */
   function summary(a, monate, verteilt) {
-    const n = monate.length, s = { ein: 0, fix: 0, variabel: 0, gespart: 0, kat: {} };
+    const n = monate.length, s = { ein: 0, fix: 0, variabel: 0, gespart: 0, kat: {}, katVar: {} };
     for (const m of monate) {
       const p = a.proMonat[m];
       for (const f of ["ein", "fix", "variabel", "gespart"]) s[f] += p[f] / n;
-      for (const k in p.kat) s.kat[k] = (s.kat[k] || 0) + p.kat[k] / n;
+      for (const w of ["kat", "katVar"]) for (const k in p[w]) s[w][k] = (s[w][k] || 0) + p[w][k] / n;
     }
     if (verteilt) for (const f of a.fix) {
       if (!f.aktiv || f.monate === 1) continue;
@@ -395,18 +407,117 @@
     return s;
   }
 
+  const plusTage = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+  function plusMonate(d, n, tag) {
+    const [y, m, t] = d.split("-").map(Number), letzter = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + n, Math.min(tag || t, letzter))).toISOString().slice(0, 10);
+  }
+  const termin = (f, d) => ({ d, key: f.key, name: f.name, k: f.k, c: f.betrag, monate: f.monate, proMonat: f.proMonat, rhythmus: f.rhythmus, vermutet: f.vermutet, fix: f });
+
   /* Erwartete Fixkosten in den Tagen nach der letzten Buchung */
   function kommende(a, spanne) {
-    const bis = new Date(Date.parse(a.bis) + spanne * 864e5).toISOString().slice(0, 10), out = [];
+    const bis = plusTage(a.bis, spanne);
+    return a.fix.filter((f) => f.aktiv).map((f) => termin(f, plusMonate(f.zuletzt, f.monate))).filter((x) => x.d <= bis).sort((x, y) => (x.d < y.d ? -1 : 1));
+  }
+
+  /* Alle Termine seltener Zahlungen (nicht monatlich) in den zwölf Monaten ab dem Monat "ab" (JJJJ-MM) */
+  function jahresplan(a, ab) {
+    const monate = monatsListe(ab, monatVon(plusMonate(ab + "-01", 11))), out = Object.fromEntries(monate.map((m) => [m, []]));
     for (const f of a.fix) {
-      const r = RHYTHMEN.find((x) => x.name === f.rhythmus);
-      if (!f.aktiv || !r) continue;
-      const [y, m, d] = f.zuletzt.split("-").map(Number);
-      const letzter = new Date(Date.UTC(y, m - 1 + r.monate + 1, 0)).getUTCDate();
-      const am = new Date(Date.UTC(y, m - 1 + r.monate, Math.min(d, letzter))).toISOString().slice(0, 10);
-      if (am <= bis) out.push({ d: am, name: f.name, k: f.k, c: f.betrag, monate: f.monate, proMonat: f.proMonat, rhythmus: f.rhythmus, vermutet: f.vermutet });
+      if (!f.aktiv || f.monate === 1) continue;
+      for (let i = 1; i <= 24 / f.monate; i++) {
+        const d = plusMonate(f.zuletzt, i * f.monate);
+        if (out[monatVon(d)]) out[monatVon(d)].push(termin(f, d));
+      }
     }
-    return out.sort((x, y) => (x.d < y.d ? -1 : 1));
+    return out;
+  }
+
+  /* Größter regelmäßiger Eingang und wann er das nächste Mal kommt */
+  function naechstesGehalt(a, heute) {
+    const g = new Map();
+    for (const x of a.eigen) if (x.c >= 30000 && x.k === "einnahme") { if (!g.has(x.key)) g.set(x.key, []); g.get(x.key).push(x); }
+    let best = null;
+    for (const l of g.values()) {
+      l.sort((x, y) => (x.d < y.d ? -1 : 1));
+      const letzte = l.slice(-6), last = l[l.length - 1];
+      if (letzte.length < 2 || tage(last.d, a.bis) > 45) continue;
+      // 13. und 14. Gehalt kommen zusätzlich: kurze Abstände stören nicht, solange der Monatsrhythmus überwiegt.
+      const m = median(letzte.slice(1).map((x, i) => tage(letzte[i].d, x.d)).filter((t) => t >= 20));
+      if (!(m >= 24 && m <= 38)) continue;
+      const c = median(letzte.map((x) => x.c));
+      if (!best || c > best.c) best = { c, last, tag: Math.round(median(letzte.slice(-3).map((x) => +x.d.slice(8)))) };
+    }
+    if (!best) return null;
+    let d = plusMonate(best.last.d, 1, best.tag);
+    while (d < plusTage(heute, -5)) d = plusMonate(d, 1, best.tag);
+    // Ein paar Tage Verspätung sind normal: dann ist es jeden Tag fällig.
+    return { d: d <= heute ? plusTage(heute, 1) : d, c: best.c, name: best.last.p || best.last.key };
+  }
+
+  /* Kontostand der Alltagskonten. Von Hand eingetragene Stände (standAm) laufen mit den späteren Buchungen mit. */
+  function kontostand(state) {
+    const konten = Object.keys(state.staende).filter((k) => typeof state.staende[k] === "number" && !(state.konten[k] && state.konten[k].spar));
+    if (!konten.length) return null;
+    let c = 0;
+    for (const k of konten) {
+      const am = (state.standAm || {})[k];
+      c += state.staende[k] + (am ? state.tx.filter((x) => x.a === k && x.d > am).reduce((s, x) => s + x.c, 0) : 0);
+    }
+    return { c, konten };
+  }
+
+  /* Was bis zum nächsten Gehalt (sonst bis Monatsende) frei ist, samt Verlauf des Kontostands */
+  function bisGehalt(a, stand, heute, rueckblick) {
+    const gehalt = naechstesGehalt(a, heute);
+    let ziel = gehalt ? gehalt.d : plusMonate(monatVon(heute) + "-01", 1);
+    const termine = [];
+    for (const f of [...a.fix, ...a.sparraten]) {
+      if (!f.aktiv) continue;
+      for (let i = 1; i <= 3; i++) {
+        const d = plusMonate(f.zuletzt, i * f.monate);
+        // Seit Kurzem überfällig heißt: noch nicht gebucht. Länger überfällig: wohl ausgelassen.
+        if (d < plusTage(heute, -5)) continue;
+        if (d < ziel) termine.push({ ...termin(f, d), d: d <= heute ? plusTage(heute, 1) : d });
+      }
+    }
+    for (const t of termine) if (t.d >= ziel) t.d = heute;
+    termine.sort((x, y) => (x.d < y.d ? -1 : 1));
+    const fix = termine.reduce((s, x) => s + x.c, 0), frei = stand.c - fix, n = Math.max(1, tage(heute, ziel));
+    const von = [plusTage(heute, -(rueckblick || 25)), a.von].sort()[1], verlauf = [];
+    const proTag = {};
+    for (const x of a.list) if (stand.konten.includes(x.a)) proTag[x.d] = (proTag[x.d] || 0) + x.c;
+    let c = stand.c;
+    for (let d = heute; d >= von; d = plusTage(d, -1)) { verlauf.unshift({ d, c }); c -= proTag[d] || 0; }
+    c = stand.c - termine.filter((t) => t.d <= heute).reduce((s, t) => s + t.c, 0);
+    const vorschau = [{ d: heute, c }];
+    for (let d = plusTage(heute, 1); d <= ziel; d = plusTage(d, 1)) { for (const t of termine) if (t.d === d) c -= t.c; vorschau.push({ d, c }); }
+    return { gehalt, ziel, tage: n, termine, fix, frei, proTag: Math.floor(frei / n / 100) * 100, verlauf, vorschau };
+  }
+
+  /* Je Jahr: wie oft, wie viel zusammen und der zuletzt bezahlte Einzelbetrag */
+  function jahre(tx) {
+    const m = new Map();
+    for (const x of [...tx].sort((p, q) => (p.d < q.d ? -1 : 1))) {
+      const y = x.d.slice(0, 4), e = m.get(y) || { jahr: y, anzahl: 0, summe: 0, betrag: 0 };
+      e.anzahl++; e.summe -= x.c; e.betrag = -x.c; m.set(y, e);
+    }
+    return [...m.values()];
+  }
+
+  /* Laufende Zahlungen, deren Preis gestiegen ist: stärkste Erhöhung in Euro pro Jahr zuerst */
+  function teurer(a) {
+    return a.fix.filter((f) => f.aktiv && f.tx.length > 1 && f.betrag - f.erster >= 100 && f.betrag > f.erster * 1.03)
+      .map((f) => ({ fix: f, prozent: Math.round((f.betrag / f.erster - 1) * 100), proJahr: Math.round((f.betrag - f.erster) * 12 / f.monate) }))
+      .sort((x, y) => y.proJahr - x.proJahr);
+  }
+
+  /* Aufteilung für das Flussbild. rest < 0: es wurde mehr ausgegeben als eingenommen. */
+  function geldfluss(s) {
+    const teil = (fn) => Object.keys(s.kat).map((k) => ({ k, c: Math.round(fn(k)) })).filter((x) => x.c >= 100).sort((x, y) => y.c - x.c);
+    const fix = teil((k) => s.kat[k] - (s.katVar[k] || 0)), alltag = teil((k) => s.katVar[k] || 0);
+    const sum = (l) => l.reduce((q, x) => q + x.c, 0), aus = sum(fix) + sum(alltag);
+    return { fix, alltag, fixSumme: sum(fix), alltagSumme: sum(alltag), aus, ein: Math.round(s.ein), rest: Math.round(s.ein) - aus };
   }
 
   function unknowns(a) {
@@ -457,12 +568,13 @@
     return out;
   }
 
-  /* Erfundene Beispieldaten: sechs volle Monate vor dem übergebenen Datum */
-  function demo(heute) {
+  /* Erfundene Beispieldaten: sechs volle Monate vor dem übergebenen Datum.
+     lang: vier Jahre bis heute, mit jährlichen Zahlungen, die teurer werden */
+  function demo(heute, lang) {
     const tx = [], jetzt = new Date(heute + "T00:00:00Z");
     let seed = 7;
     const zufall = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 6; i >= 1; i--) {
+    for (let i = lang ? 47 : 6; i >= (lang ? 0 : 1); i--) {
       const m = new Date(Date.UTC(jetzt.getUTCFullYear(), jetzt.getUTCMonth() - i, 1)).toISOString().slice(0, 7);
       const add = (tag, euro, p, t) => tx.push({ d: m + "-" + String(tag).padStart(2, "0"), c: Math.round(euro * 100), p, t: t || "", a: "Beispielkonto" });
       const oft = (n, min, max, namen) => { for (let j = 0; j < n; j++) add(1 + Math.floor(zufall() * 28), -(min + zufall() * (max - min)), namen[Math.floor(zufall() * namen.length)]); };
@@ -474,11 +586,17 @@
       oft(4, 12, 48, ["Irish Pub", "Bar Central", "Club Nachtschicht"]); oft(2, 10, 60, ["Steam", "PlayStation Store"]);
       oft(2, 40, 65, ["OMV Tankstelle"]); oft(2, 15, 90, ["Amazon", "Zalando"]); oft(2, 12, 70, ["M. Beispiel", "SumUp Musterhandel"]);
       add(20, -60, "Bankomat Behebung");
-      if (i === 4) add(9, -318, "Motorrad Versicherung Muster", "Prämie");
+      if (lang) {
+        const j = 3 - Math.floor(i / 12);
+        if (i % 12 === 11) add(12, -[612, 648, 689, 742][j], "Autoversicherung Muster", "Jahresprämie");
+        if (i % 12 === 9) add(4, -[184, 191, 203, 219][j], "Motorradversicherung Muster", "Jahresprämie");
+        if (i % 12 === 2) add(6, -[149, 155, 161, 168][j], "Haushaltsversicherung Muster", "Jahresprämie");
+        if (i % 12 === 7) add(10, -84, "Sportverein Muster", "Mitgliedsbeitrag");
+      } else if (i === 4) add(9, -318, "Motorrad Versicherung Muster", "Prämie");
     }
-    return tx.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+    return tx.filter((x) => x.d <= heute).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
   }
 
-  root.Logik = { RHYTHMEN, KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, ausBank, ersetzeTx, payeeKey, classify, analyze, summary, kommende, unknowns, tips, demo };
+  root.Logik = { RHYTHMEN, KATEGORIEN, KEINE_AUSGABE, norm, decode, parseCSV, parseDate, parseAmount, readStatement, mergeTx, ausBank, ersetzeTx, payeeKey, classify, analyze, summary, kommende, jahresplan, naechstesGehalt, kontostand, bisGehalt, jahre, teurer, geldfluss, plusTage, plusMonate, unknowns, tips, demo };
   if (typeof module !== "undefined") module.exports = root.Logik;
 })(typeof window !== "undefined" ? window : globalThis);

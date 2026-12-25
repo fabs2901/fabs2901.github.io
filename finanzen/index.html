@@ -2,111 +2,163 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- connect-src 'none': der Browser verbietet dieser Seite jede Datenübertragung nach außen. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ausgaben">
+<meta name="theme-color" content="#123D2E">
 <meta name="referrer" content="no-referrer">
 <title>Meine Ausgaben</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="stil.css">
 </head>
 <body>
+<nav id="menue" aria-label="Hauptmenü" hidden>
+  <a href="#start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Start</a>
+  <a href="#monat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M21 20H3"/></svg>Monat</a>
+  <a href="#buchungen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Buchungen</a>
+  <a href="#jahr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Jahresplan</a>
+  <a href="#mehr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Mehr</a>
+</nav>
+<div id="hinweis" role="status" hidden></div>
 <main>
-  <header class="kopf">
-    <h1>Meine Ausgaben</h1>
-    <div class="knoepfe">
-      <button id="speichern" hidden>Auf diesem Gerät speichern</button>
-      <button id="loeschen" hidden>Alle Daten löschen</button>
-    </div>
-  </header>
-  <p id="hinweis" class="hinweis" role="status" hidden></p>
-
-  <form id="entsperren" class="karte schmal" hidden>
-    <h2>Gespeicherte Daten öffnen</h2>
+  <form id="entsperren" class="innen schmal" hidden>
+    <h1>Gespeicherte Daten öffnen</h1>
     <label>Passwort <input type="password" id="pw-auf" autocomplete="current-password" required></label>
     <div class="knoepfe"><button class="haupt">Öffnen</button><button type="button" id="verwerfen">Passwort vergessen</button></div>
   </form>
 
-  <form id="pw-neu" class="karte schmal" hidden>
-    <h2>Passwort festlegen</h2>
-    <p>Deine Buchungen werden damit verschlüsselt in diesem Browser gespeichert. Das Passwort lässt sich nicht wiederherstellen.</p>
-    <label>Passwort (mindestens 10 Zeichen) <input type="password" id="pw1" autocomplete="new-password" minlength="10" required></label>
-    <label>Passwort wiederholen <input type="password" id="pw2" autocomplete="new-password" required></label>
-    <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="pw-ab">Abbrechen</button></div>
-  </form>
-
-  <section id="bank" class="karte" hidden>
-    <h2>Deine Bank</h2>
-    <form id="b-einrichten" hidden>
-      <p>Einmalig nötig: ein kostenloser Zugang bei Enable Banking. Der Dienst holt deine Umsätze über die offizielle Bankschnittstelle, nur lesend.</p>
-      <ol>
-        <li>Öffne <a href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener noreferrer">enablebanking.com</a>, melde dich mit deiner E-Mail an und lege eine Anwendung für „Production“ an.</li>
-        <li>Trag als Redirect URL ein: <code id="b-zurueck"></code></li>
-        <li>Lass den privaten Schlüssel erzeugen. Beim Speichern lädt dein Browser eine .pem-Datei herunter. Gib sie niemandem weiter.</li>
-        <li>Klick auf „Activate by linking accounts“ und verknüpfe dein Konto.</li>
-      </ol>
-      <div class="felder"><label>Anwendungs-ID <input id="b-id" required autocomplete="off"></label><label>Schlüsseldatei (.pem) <input type="file" id="b-pem" accept=".pem" required></label></div>
-      <button class="haupt">Zugang prüfen und speichern</button>
-    </form>
-    <div id="b-verbinden" hidden>
-      <div id="b-liste"></div>
-      <p class="leise" id="b-stand"></p>
-      <button id="b-abrufen" class="haupt" hidden>Jetzt aktualisieren</button>
-      <details id="b-neu"><summary>Bank verbinden oder Freigabe erneuern</summary>
-        <div class="felder"><label>Land <select id="b-land"><option value="AT">Österreich</option><option value="DE">Deutschland</option></select></label>
-          <label>Suchen <input type="search" id="b-suche"></label><label>Bank <select id="b-bank"></select></label></div>
-        <button id="b-los">Weiter zur Anmeldung</button>
-        <form id="b-schritt2" hidden>
-          <ol><li><a id="b-link" target="_blank" rel="noopener noreferrer" href="#">Bei der Bank anmelden</a> und den Zugriff bestätigen.</li>
-          <li>Danach zeigt der Browser „Seite nicht erreichbar“. Das ist richtig so. Kopiere die ganze Adresse aus der Adresszeile und füge sie hier ein.</li></ol>
-          <label>Kopierte Adresse <input id="b-adresse" required autocomplete="off"></label>
-          <button class="haupt">Verbindung abschließen</button>
-        </form>
-      </details>
+  <section id="v-start" class="ansicht" hidden>
+    <header class="held"><div class="innen">
+      <div class="held-text"><div><h1 id="s-titel"></h1><p id="s-text"></p></div><div id="s-zahlen" class="zahlen"></div></div>
+      <div id="s-kurve"></div>
+      <form id="s-stand" hidden><label>Kontostand heute in Euro <input id="s-euro" inputmode="decimal" autocomplete="off" required placeholder="z. B. 1.284,50"></label><button class="haupt hell">Übernehmen</button></form>
+      <a id="s-zuordnen" class="haupt hell knopf" href="#zuordnen"></a>
+    </div></header>
+    <div class="innen spalten">
+      <section><h2>Kommt als Nächstes</h2><div id="s-kommt"></div></section>
+      <section><h2 id="s-kat-titel"></h2><p class="leise" id="s-kat-unter"></p><div id="s-kat"></div></section>
+      <section id="s-teurer-karte"><h2 id="s-teurer-titel"></h2><div id="s-teurer"></div></section>
     </div>
   </section>
 
-  <section id="import" class="karte">
-    <h2>Kontoauszug einlesen</h2>
-    <p>Lade in deinem Onlinebanking die Umsätze als <strong>CSV</strong> herunter, am besten für die letzten 6 bis 12 Monate. Die Datei wird nur hier im Browser gelesen und nirgends hochgeladen.</p>
-    <div class="felder">
-      <label>Name des Kontos <input id="konto" list="konten" value="Girokonto" maxlength="40"></label>
-      <datalist id="konten"></datalist>
-      <label>Art des Kontos
-        <select id="art">
-          <option value="">Alltagskonto (Ausgaben auswerten)</option>
-          <option value="spar">Reines Sparkonto (nur Umbuchungen)</option>
-        </select>
-      </label>
-      <label>CSV-Datei <input type="file" id="datei" accept=".csv,.txt,text/csv" multiple></label>
-    </div>
-    <button id="demo">Mit Beispieldaten ansehen</button>
-  </section>
-
-  <div id="auswertung" hidden>
-    <div class="filter"><label>Zeitraum <select id="zeitraum"></select></label></div>
-    <section class="kacheln" id="kacheln" aria-label="Überblick"></section>
-    <div class="zwei">
-      <section class="karte"><h2>Wofür dein Geld weggeht</h2><p class="leise" id="kat-unter"></p><div id="kategorien"></div></section>
-      <section class="karte"><h2>Ausgaben je Monat</h2>
-        <div class="legende"><span><i class="s1"></i>Fixkosten</span><span><i class="s2"></i>Variabel</span></div>
+  <section id="v-monat" class="ansicht" hidden>
+    <header class="feld"><div class="innen">
+      <label class="auswahl">Zeitraum <select id="zeitraum"></select></label>
+      <h1 id="m-titel"></h1><p id="m-text"></p>
+      <div id="m-fluss"></div>
+    </div></header>
+    <div class="innen zwei">
+      <section><h2>Wofür dein Geld weggeht</h2><p class="leise">Tippe auf eine Kategorie, um die Buchungen zu sehen.</p><div id="kategorien"></div></section>
+      <section><h2>Ausgaben je Monat</h2>
+        <div class="legende"><span><i class="s1"></i>Fixkosten</span><span><i class="s2"></i>Alltag</span></div>
         <div id="verlauf"></div>
         <details><summary>Als Tabelle</summary><div id="verlauf-tab" class="breit"></div></details></section>
-    </div>
-    <div class="zwei">
-      <section class="karte"><h2>Budget</h2><p class="leise" id="budget-unter"></p><div id="budget"></div>
+      <section><h2>Budget</h2><p class="leise" id="budget-unter"></p><div id="budget"></div>
         <div class="felder budget-neu"><label>Kategorie <select id="budget-kat"></select></label><label>Euro im Monat <input id="budget-euro" type="number" min="1" step="1" inputmode="numeric"></label><button id="budget-plus">Budget setzen</button></div></section>
-      <section class="karte"><h2>Kommende Abbuchungen</h2><p class="leise" id="kommend-unter"></p><div id="kommend"></div></section>
+      <section><h2>Wo du sparen kannst</h2><div id="tipps"></div>
+        <details><summary>Sparrechner</summary><p class="leise">Wie viel weniger möchtest du im Alltag ausgeben?</p><div id="rechner"></div><p id="rechner-summe" class="summe" role="status"></p></details></section>
     </div>
-    <section class="karte" id="unklar-karte"><h2>Unklare Ausgaben</h2><p class="leise">Wähle eine Kategorie. Die App merkt sich den Empfänger und ordnet alle seine Buchungen zu.</p><div id="unklar" class="breit"></div></section>
-    <section class="karte"><h2>Deine Fixkosten</h2><p class="leise">Erkannt an regelmäßigen, ähnlich hohen Abbuchungen. Seltenere Zahlungen sind auf den Monat umgerechnet. Stimmt ein Rhythmus nicht, stell ihn um. Fehlt eine Zahlung, such sie unten bei den Buchungen und wähle dort z. B. „jährlich“.</p><div id="fix" class="breit"></div></section>
-    <section class="karte"><h2>Wo du sparen kannst</h2><div id="tipps"></div>
-      <h3>Sparrechner</h3><p class="leise">Wie viel weniger möchtest du bei deinen variablen Ausgaben ausgeben?</p><div id="rechner"></div><p id="rechner-summe" class="summe" role="status"></p></section>
-    <section class="karte" id="buchungen"><h2>Buchungen</h2>
-      <div class="felder"><label>Suchen <input type="search" id="suche"></label><label>Kategorie <select id="kat-filter"></select></label></div>
-      <p class="leise" id="buch-info"></p><div id="buch" class="breit"></div><button id="mehr" hidden>Mehr anzeigen</button></section>
-  </div>
+  </section>
+
+  <section id="v-buchungen" class="ansicht" hidden>
+    <div class="innen">
+      <div class="felder suchzeile"><label>Suchen <input type="search" id="suche" placeholder="Name oder Text"></label><label>Kategorie <select id="kat-filter"></select></label></div>
+      <div class="kalender-seite">
+        <section id="kalender-karte"><div class="monatszeile"><button id="k-zurueck" aria-label="Monat davor">‹</button><h1 id="k-titel"></h1><button id="k-vor" aria-label="Monat danach">›</button></div>
+          <p id="k-summe"></p><div id="kalender"></div><p class="leise">Je größer der Kreis, desto mehr ausgegeben. Gelb: Geldeingang. Gestrichelt: kommt noch.</p></section>
+        <section><div class="monatszeile"><h2 id="b-titel"></h2><button id="b-alle" hidden>Ganzer Monat</button></div><p class="leise" id="buch-info"></p><div id="buch"></div><button id="mehr" hidden>Mehr anzeigen</button></section>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-jahr" class="ansicht" hidden>
+    <header class="feld"><div class="innen"><h1 id="j-titel"></h1><p id="j-text"></p><div id="j-raster"></div></div></header>
+    <div class="innen zwei">
+      <section><h2>Jährliche und seltene Zahlungen</h2><div id="j-selten"></div></section>
+      <section><h2>Monatliche Fixkosten</h2><p class="leise" id="j-fix-unter"></p><div id="j-fix"></div></section>
+    </div>
+    <div class="innen"><p class="leise">Tippe auf eine Zahlung für ihren Preisverlauf oder um den Rhythmus zu ändern. Fehlt eine, such sie bei den Buchungen, tippe sie an und stell dort z. B. „jährlich“ ein.</p><details id="j-alt-karte"><summary>Beendete Zahlungen</summary><div id="j-alt"></div></details></div>
+  </section>
+
+  <section id="v-zahlung" class="ansicht" hidden><div class="innen schmal">
+    <button class="zurueck" id="z-zurueck">‹ Zurück</button>
+    <h1 id="z-name"></h1><p id="z-gross" class="gross"></p><p id="z-text"></p>
+    <div id="z-balken"></div><div id="z-werte"></div>
+    <div class="felder" id="z-wahl"></div>
+    <h2>Alle Zahlungen</h2><div id="z-liste"></div>
+  </div></section>
+
+  <section id="v-zuordnen" class="ansicht" hidden><div class="innen schmal daumen">
+    <a class="zurueck" href="#start">‹ Zurück</a>
+    <div id="zu-inhalt"></div>
+  </div></section>
+
+  <section id="v-mehr" class="ansicht" hidden><div class="innen">
+    <h1>Meine Ausgaben</h1>
+    <form id="pw-neu" class="karte schmal" hidden>
+      <h2>Passwort festlegen</h2>
+      <p>Deine Buchungen werden damit verschlüsselt in diesem Browser gespeichert. Das Passwort lässt sich nicht wiederherstellen.</p>
+      <label>Passwort (mindestens 10 Zeichen) <input type="password" id="pw1" autocomplete="new-password" minlength="10" required></label>
+      <label>Passwort wiederholen <input type="password" id="pw2" autocomplete="new-password" required></label>
+      <div class="knoepfe"><button class="haupt">Speichern</button><button type="button" id="pw-ab">Abbrechen</button></div>
+    </form>
+    <section id="bank" class="karte" hidden>
+      <h2>Deine Bank</h2>
+      <form id="b-einrichten" hidden>
+        <p>Einmalig nötig: ein kostenloser Zugang bei Enable Banking. Der Dienst holt deine Umsätze über die offizielle Bankschnittstelle, nur lesend.</p>
+        <ol>
+          <li>Öffne <a href="https://enablebanking.com/cp/applications" target="_blank" rel="noopener noreferrer">enablebanking.com</a>, melde dich mit deiner E-Mail an und lege eine Anwendung für „Production“ an.</li>
+          <li>Trag als Redirect URL ein: <code id="b-zurueck"></code></li>
+          <li>Lass den privaten Schlüssel erzeugen. Beim Speichern lädt dein Browser eine .pem-Datei herunter. Gib sie niemandem weiter.</li>
+          <li>Klick auf „Activate by linking accounts“ und verknüpfe dein Konto.</li>
+        </ol>
+        <div class="felder"><label>Anwendungs-ID <input id="b-id" required autocomplete="off"></label><label>Schlüsseldatei (.pem) <input type="file" id="b-pem" accept=".pem" required></label></div>
+        <button class="haupt">Zugang prüfen und speichern</button>
+      </form>
+      <div id="b-verbinden" hidden>
+        <div id="b-liste"></div>
+        <p class="leise" id="b-stand"></p>
+        <button id="b-abrufen" class="haupt" hidden>Jetzt aktualisieren</button>
+        <details id="b-neu"><summary>Bank verbinden oder Freigabe erneuern</summary>
+          <div class="felder"><label>Land <select id="b-land"><option value="AT">Österreich</option><option value="DE">Deutschland</option></select></label>
+            <label>Suchen <input type="search" id="b-suche"></label><label>Bank <select id="b-bank"></select></label></div>
+          <button id="b-los">Weiter zur Anmeldung</button>
+          <form id="b-schritt2" hidden>
+            <ol><li><a id="b-link" target="_blank" rel="noopener noreferrer" href="#">Bei der Bank anmelden</a> und den Zugriff bestätigen.</li>
+            <li>Danach zeigt der Browser „Seite nicht erreichbar“. Das ist richtig so. Kopiere die ganze Adresse aus der Adresszeile und füge sie hier ein.</li></ol>
+            <label>Kopierte Adresse <input id="b-adresse" required autocomplete="off"></label>
+            <button class="haupt">Verbindung abschließen</button>
+          </form>
+        </details>
+      </div>
+    </section>
+    <section id="import" class="karte">
+      <h2>Kontoauszug einlesen</h2>
+      <p id="import-text">Lade in deinem Onlinebanking die Umsätze als <strong>CSV</strong> herunter, am besten für mehrere Jahre, dann siehst du auch, was teurer geworden ist. Die Datei wird nur auf deinem Gerät gelesen und nirgends hochgeladen.</p>
+      <div class="felder">
+        <label>Name des Kontos <input id="konto" list="konten" value="Girokonto" maxlength="80"></label>
+        <datalist id="konten"></datalist>
+        <label>Art des Kontos
+          <select id="art">
+            <option value="">Alltagskonto (Ausgaben auswerten)</option>
+            <option value="spar">Reines Sparkonto (nur Umbuchungen)</option>
+          </select>
+        </label>
+        <label>CSV-Datei <input type="file" id="datei" accept=".csv,.txt,text/csv" multiple></label>
+      </div>
+      <button id="demo">Mit Beispieldaten ansehen</button>
+    </section>
+    <div class="knoepfe">
+      <button id="speichern" hidden>Auf diesem Gerät speichern</button>
+      <button id="stand-neu" hidden>Kontostand ändern</button>
+      <button id="loeschen" hidden>Alle Daten löschen</button>
+    </div>
+  </div></section>
 </main>
 <div id="tip" hidden></div>
 <script src="logik.js"></script>

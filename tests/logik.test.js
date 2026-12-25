@@ -112,3 +112,38 @@ test("Jährliche Zahlungen", () => {
   assert.equal(L.summary(a, a.basis, true).fix, 3000);
   assert.equal(L.summary(a, ["2026-04"]).fix, 36000);
 });
+
+test("Bis zum Gehalt: Fixes abziehen, Rest auf Tage verteilen", () => {
+  const tx = [];
+  for (const m of ["09", "10", "11", "12"]) tx.push(b("2026-" + m + "-21", 200000, "Firma", "Gehalt"), b("2026-" + m + "-01", -60000, "Miete"), b("2026-" + m + "-22", -10000, "Sparkonto", "Umbuchung"));
+  tx.push(b("2026-12-23", -2000, "Hofer"));
+  const s = st(tx, { staende: { K: 100000 } }), a = L.analyze(s), g = L.bisGehalt(a, L.kontostand(s), "2026-12-25");
+  assert.deepEqual([g.ziel, g.tage, g.fix, g.frei, g.proTag], ["2027-01-21", 27, 60000, 40000, 1400]);
+  assert.deepEqual(g.verlauf.slice(-5).map((x) => x.c), [112000, 102000, 100000, 100000, 100000]);
+  assert.deepEqual([g.vorschau[0], g.vorschau[g.vorschau.length - 1]], [{ d: "2026-12-25", c: 100000 }, { d: "2027-01-21", c: 40000 }]);
+  // Am 22. Jänner geht das Sparen ab, aber erst nach dem Gehalt
+  assert.equal(a.sparraten.length, 1);
+  // Gehalt überfällig: gilt ab morgen; ohne regelmäßigen Eingang zählt das Monatsende
+  assert.equal(L.naechstesGehalt(a, "2027-01-23").d, "2027-01-24");
+  const o = st(tx.filter((x) => x.c < 0), { staende: { K: 100000 } });
+  assert.equal(L.bisGehalt(L.analyze(o), L.kontostand(o), "2026-12-25").ziel, "2027-01-01");
+});
+test("Kontostand: Sparkonto zählt nicht, eingetragener Stand läuft mit", () => {
+  const s = st([b("2026-12-01", -500, "x"), b("2026-12-03", -700, "x")], { staende: { K: 10000, S: 99, X: null }, konten: { S: { spar: true } }, standAm: { K: "2026-12-01" } });
+  assert.deepEqual(L.kontostand(s), { c: 9300, konten: ["K"] });
+  assert.equal(L.kontostand(st([], { staende: {} })), null);
+});
+test("Preisverlauf über Jahre bleibt trotz starker Erhöhung eine Zahlung", () => {
+  const p = [40000, 43000, 47000, 60000, 66000].map((c, i) => b(2022 + i + "-01-12", -c, "Auto Versicherung"));
+  const a = L.analyze(st([...p, b("2026-12-20", -100, "Hofer")]));
+  assert.equal(a.fix.length, 1);
+  assert.deepEqual(L.jahre(a.fix[0].tx).map((x) => x.betrag), [40000, 43000, 47000, 60000, 66000]);
+  assert.deepEqual(L.teurer(a).map((x) => [x.prozent, x.proJahr]), [[65, 26000]]);
+  const j = L.jahresplan(a, "2027-01");
+  assert.deepEqual([Object.keys(j).length, j["2027-01"][0].d, Object.values(j).flat().length], [12, "2027-01-12", 1]);
+});
+test("Geldfluss geht auf", () => {
+  const s = st(L.demo("2026-12-25", true)), a = L.analyze(s), q = L.summary(a, ["2026-11"]), f = L.geldfluss(q);
+  assert.ok(Math.abs(f.aus - q.aus) < 200); assert.equal(f.rest, f.ein - f.aus);
+  assert.deepEqual(L.jahre(a.fix.find((x) => /^Autov/.test(x.name)).tx).map((x) => x.betrag), [61200, 64800, 68900, 74200]);
+});

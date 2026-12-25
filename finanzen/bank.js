@@ -29,6 +29,9 @@
     $("b-abrufen").hidden = !info.banken.length;
     $("b-zurueck").textContent = info.zurueck;
     $("b-neu").open = !info.banken.length;
+    const erstes = info.banken.flatMap((b) => b.konten).find((k) => !k.spar);
+    // Alte Auszüge gehören zum selben Konto, sonst wären es zwei.
+    if (erstes && $("konto").value === "Girokonto") $("konto").value = erstes.konto;
     const st = app.stand();
     $("b-stand").textContent = st.abgerufen ? "Zuletzt abgerufen: " + new Date(st.abgerufen).toLocaleString("de-AT", { dateStyle: "short", timeStyle: "short" }) : "";
     $("b-liste").replaceChildren(...info.banken.map((b) => {
@@ -57,7 +60,9 @@
       for (const k of r.konten) {
         const b = L.ausBank(k.umsaetze, k.konto), m = L.ersetzeTx(st.tx, b.tx, k.konto, k.von);
         st.tx = m.tx; neu += m.neu; fremd += b.fremdwaehrung;
-        if (k.stand !== null) st.staende[k.konto] = k.stand;
+        // Ab dem ersten Tag, den die Bank liefert, zählen ihre Umsätze; ältere dürfen aus Kontoauszügen kommen.
+        for (const x of b.tx) if (!st.bankAb[k.konto] || x.d < st.bankAb[k.konto]) st.bankAb[k.konto] = x.d;
+        if (k.stand !== null) { st.staende[k.konto] = k.stand; delete st.standAm[k.konto]; }
         if (!st.konten[k.konto]) st.konten[k.konto] = { spar: k.spar };
       }
       if (r.konten.length) st.abgerufen = new Date().toISOString();
@@ -81,6 +86,8 @@
     liste.sort((x, y) => s(x) - s(y) || x.name.localeCompare(y.name, "de"));
     banknamen();
   }
+
+  app.nachDemo = () => neuLaden().catch((e) => app.melde(e.message));
 
   const senden = (f) => f.querySelector("button.haupt");
   $("b-einrichten").addEventListener("submit", mit(senden($("b-einrichten")), async () => {
